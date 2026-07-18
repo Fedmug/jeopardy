@@ -39,6 +39,7 @@ editorial conventions were reverse-engineered from the sample page):
 """
 
 import argparse
+import pickle
 import requests
 import json
 import os
@@ -138,8 +139,16 @@ def _split_topic_price(heading_text):
 
 QUESTIONS_FROM_PREFIX = "Вопросы от"
 
+# Matches just the leading "Вопросы (по теме «X») задаёт/задают ..." intro
+# clause, up to its first sentence-ending punctuation mark, rather than
+# requiring the whole line to be the announcer sentence -- the intro
+# sentence and the real question are sometimes merged into a single text
+# node/line (no <br/> between them), e.g. "Вопросы задаёт кузнец Александр
+# Василенков. На гербе этого российского города...". A `$`-anchored
+# full-line match would instead force the non-greedy `who` group to swallow
+# the entire remaining text, including the real question.
 ANNOUNCER_RE = re.compile(
-    r"^Вопрос(?:ы)?(?:\s+по\s+теме\s*«(?P<theme>[^»]+)»)?\s+задаёт\s+(?P<who>.+?)\.?\s*$"
+    r"^Вопрос(?:ы)?(?:\s+по\s+теме\s*«(?P<theme>[^»]+)»)?\s+(?:задаёт|задают)\s+(?P<who>.+?)[.!?…]\s*"
 )
 
 # Matches a trailing personal name (2-3 capitalized words) at the end of the
@@ -190,7 +199,7 @@ def _topic_from_announcer(theme, who):
     if theme:
         return theme.strip()
     profession = _strip_trailing_name(who) or who.strip()
-    if re.search(r"географ", profession, re.IGNORECASE):
+    if re.search(r"географическ", profession, re.IGNORECASE):
         return "Вопросы от РГО"
     return f"Вопросы от {_ru_genitive_phrase(profession)}"
 
@@ -457,14 +466,45 @@ def _is_marker_line(line):
     return any(r.match(line) for r in MARKER_LINE_RES)
 
 
-TEMA_PREFIX_RE = re.compile(r"^Тема:\s*.+?\.\s*")
+# Fallback heuristic used only when the exact topic name isn't known: strip
+# up to the first sentence-ending punctuation mark (not just a period, since
+# the topic itself can end in "!"/"…", e.g. "Тема: В космос! ...").
+TEMA_PREFIX_RE = re.compile(r"^Тема:\s*.+?[.!?…]\s*")
 
 
-def _extract_tag_and_strip(question_text):
+def _strip_tema_prefix(question_text, expected_topic):
+    """
+    Strip a leading "Тема: <topic>" lead-in from a "Кот в мешке" question's
+    text. When the actual (already-known, e.g. from the reveal figure's
+    caption) topic name is available, match it exactly rather than
+    guessing where the topic name ends and the real question begins --
+    guessing by "first sentence-ending punctuation" is wrong whenever the
+    topic itself has no punctuation before the real question starts (e.g.
+    "Тема: Моря Именно так выглядит...") or the real question's first
+    sentence is the only one ending in punctuation (which would otherwise
+    swallow the entire question).
+    """
+    if expected_topic:
+        exact_re = re.compile(
+            r"^Тема:\s*" + re.escape(expected_topic) + r"\s*[.!?…]*\s*"
+        )
+        stripped = exact_re.sub("", question_text, count=1)
+        if stripped != question_text:
+            return stripped.strip()
+    return TEMA_PREFIX_RE.sub("", question_text, count=1).strip()
+
+
+# "Кот в мешке"/"Вопрос-аукцион"/"Своя игра" markers are normally followed by
+# optional punctuation (., !, ?, or an ellipsis) before the actual lead-in or
+# question text, e.g. "Кот в мешке. Тема: ...", "Кот в мешке! ...".
+CAT_MARKER_RE = re.compile(r"^" + re.escape(CAT_MARKER) + r"[.!?…]*\s*")
+
+
+def _extract_tag_and_strip(question_text, expected_topic=None):
     tag = None
     if CAT_MARKER in question_text:
         tag = "cat"
-        question_text = question_text.replace(CAT_MARKER + ".", "")
+        question_text = CAT_MARKER_RE.sub("", question_text, count=1)
         question_text = question_text.replace(CAT_MARKER, "")
     elif AUCTION_MARKER in question_text:
         tag = "auction"
@@ -479,20 +519,79 @@ def _extract_tag_and_strip(question_text):
         # "Кот в мешке" questions restate their (already-captured-in-`topic`)
         # theme inline, e.g. "Тема: Я вам спою. Назовите группу...". Drop
         # that lead-in since it's redundant with the entry's topic field.
-        question_text = TEMA_PREFIX_RE.sub("", question_text, count=1).strip()
+        # Prefer stripping the *exact* known topic name (from the reveal
+        # figure's caption/heading) rather than guessing where it ends.
+        question_text = _strip_tema_prefix(question_text, expected_topic)
     return tag, question_text
 
 
-def _block_to_lines(block_tags, skip_tag=None):
+# Markers that indicate the start of a new "log" line in the answer block
+# (see _parse_answer_block). Used to split a flattened chunk of text further
+# wherever one of these starts *mid-line*, not just at its very start.
+# Deliberately excludes "Ставка"/"Играет" as split points: "Играет X. Ставка
+# — N (ва-банк)." is the normal, intentional single-line format for an
+# auction turn, and splitting on "Ставка" there would break it.
+_LOG_MARKER_SPLIT_RES = [
+    re.compile(r"Отвечает\s"),
+    re.compile(r"Ответ игрока:"),
+    re.compile(r"Правильный ответ:"),
+    re.compile(r"Ответ\s+\S+:"),
+    re.compile(r"Игрок\s+н[ае]\s+даёт\s+ответа", re.IGNORECASE),
+]
+
+
+def _split_embedded_log_markers(text):
+    """
+    Split a flattened chunk of text into multiple lines wherever one of the
+    "log" markers ("Отвечает X." / "Ответ игрока: ..." / "Правильный ответ:
+    ..." / "Ответ <имя>: ..." / "Игрок не даёт ответа") starts mid-string.
+
+    Some pages omit the <br/> between two such log lines -- e.g. "Ответ
+    игрока: X" is directly followed by "Правильный ответ: Y" with only a raw
+    "\n" (or nothing at all) in between -- which would otherwise let the
+    greedy `.+` in ANSWERS_LINE_RE swallow the correct answer as part of the
+    player's own answer text. This only looks for these specific markers
+    (not e.g. arbitrary "\n"s from normal question-text line wrapping), so
+    it won't split up an unrelated sentence that merely spans multiple
+    physical source lines.
+    """
+    positions = set()
+    for pattern in _LOG_MARKER_SPLIT_RES:
+        for m in pattern.finditer(text):
+            if m.start() > 0:
+                positions.add(m.start())
+    if not positions:
+        return [text]
+    pieces = []
+    start = 0
+    for pos in sorted(positions):
+        piece = text[start:pos].strip()
+        if piece:
+            pieces.append(piece)
+        start = pos
+    tail = text[start:].strip()
+    if tail:
+        pieces.append(tail)
+    return pieces
+
+
+def _block_to_lines(block_tags, skip_tags=()):
     """
     Turn a list of tags (paragraphs etc, with any <figure> already filtered
     out by the caller) into a flat list of plain-text lines, splitting on
     <br/> so the "Отвечает X. / Ответ игрока: ..." log lines are separated.
 
-    If `skip_tag` is given, any text that is a descendant of that specific
-    tag instance is omitted (used to drop a "Файл:..." link's own label text
-    from the question, since that's just a media reference, not question
-    content).
+    Some pages omit the <br/> between two such log lines entirely (e.g.
+    "Ответ игрока: X" and "Правильный ответ: Y" end up as one text node,
+    sometimes separated only by a raw "\n" in the source markup, sometimes
+    not separated at all) -- `_split_embedded_log_markers` recovers the
+    intended line boundaries by splitting wherever one of those markers
+    starts mid-line.
+
+    `skip_tags`: any text that is a descendant of one of these specific tag
+    instances is omitted (used to drop a "Файл:..." link's own label text,
+    or an inline "Тема: X" construct's own text, from the question -- neither
+    is real question content).
     """
     lines = []
     for tag in block_tags:
@@ -502,54 +601,102 @@ def _block_to_lines(block_tags, skip_tag=None):
         current = []
         for child in tag.descendants:
             if isinstance(child, Tag) and child.name == "br":
-                lines.append(_clean_text("".join(current)))
+                lines.extend(_split_embedded_log_markers(_clean_text("".join(current))))
                 current = []
             elif isinstance(child, NavigableString):
-                if skip_tag is not None and skip_tag in child.parents:
+                if any(skip_tag in child.parents for skip_tag in skip_tags):
                     continue
                 # skip text that is itself inside a nested <a>/<i> already
                 # captured by parent traversal -- descendants gives us every
                 # NavigableString exactly once, so just append.
                 current.append(str(child))
         if current:
-            lines.append(_clean_text("".join(current)))
+            lines.extend(_split_embedded_log_markers(_clean_text("".join(current))))
     # drop empties created by stray <br><br>
     return [l for l in lines if l]
 
 
-def _build_question_and_answer(block_tags):
+def _find_inline_tema_topic(block_tags):
+    """
+    "Кот в мешке" (and the final round) questions often name their real
+    topic via an inline "Тема: <b>X</b>" construct -- typically the whole
+    "Тема: X" phrase wrapped in <i>...</i>, with just "X" itself in <b>.
+    Extracting X directly from this DOM structure is far more reliable than
+    guessing where the topic name ends in the flattened text: in older
+    pages the real question sometimes follows *immediately*, with no
+    separating space or punctuation at all (e.g. "Тема: Физики и
+    лирикиОпасаясь, что ..."), which a text-only heuristic can't
+    disambiguate from the topic name itself continuing.
+
+    Returns (topic_text, container_tag) so the caller can exclude the
+    container's own text when flattening to plain-text lines, or
+    (None, None) if no such construct is found.
+    """
+    for tag in block_tags:
+        if not isinstance(tag, Tag):
+            continue
+        for b in tag.find_all("b"):
+            parent = b.parent
+            if parent is None:
+                continue
+            parent_text = _clean_text(parent.get_text())
+            if not parent_text.startswith("Тема:"):
+                continue
+            b_text = _clean_text(b.get_text())
+            candidate = _clean_text(parent_text[len("Тема:"):])
+            if b_text and candidate == b_text:
+                return b_text, parent
+    return None, None
+
+
+def _build_question_and_answer(block_tags, expected_topic=None):
     """
     block_tags: tags between a heading/figcaption and the next heading/figure
     (paragraphs only, figures handled separately by the caller).
+
+    `expected_topic`: the topic already known for this question (from the
+    <h4> heading or reveal-figure caption), used to precisely strip a "Кот в
+    мешке" question's redundant "Тема: <topic>" lead-in.
 
     Returns dict with question, answer, players_answers, tag, content(from
     inline file refs only -- figure-derived content is handled by caller).
     """
     inline_filename, inline_url, file_anchor_tag = _find_file_reference(block_tags)
+    inline_tema_topic, tema_container_tag = _find_inline_tema_topic(block_tags)
 
-    lines = _block_to_lines(block_tags, skip_tag=file_anchor_tag)
+    skip_tags = [t for t in (file_anchor_tag, tema_container_tag) if t is not None]
+    lines = _block_to_lines(block_tags, skip_tags=skip_tags)
 
-    extracted_topic = None
+    extracted_topic = inline_tema_topic
     tema_re = re.compile(r"^Тема:\s*(.+)$")
-    if lines:
+    if lines and extracted_topic is None:
         m = tema_re.match(lines[0])
         if m:
             extracted_topic = m.group(1).strip().rstrip(".")
             lines = lines[1:]
 
+    question_from = ""
     if lines:
         # Collapse any embedded newlines/extra whitespace (the source HTML
         # is sometimes manually line-wrapped inside a single text node)
         # before matching, so the announcer sentence is still recognized
         # regardless of how it's wrapped.
         candidate = re.sub(r"\s+", " ", lines[0]).strip()
+        # Match only the leading announcer clause, up to its first
+        # sentence-ending punctuation, rather than the whole line: the
+        # announcer sentence and the real question are sometimes merged
+        # into the same line/text node (no <br/> between them), e.g.
+        # "Вопросы задаёт кузнец Александр Василенков. На гербе этого
+        # российского города...". A `$`-anchored full-line match here
+        # instead would force the non-greedy "who" group to swallow the
+        # entire remaining text (including the real question) whenever
+        # there's no <br/> to stop it at.
         m = ANNOUNCER_RE.match(candidate)
         if m:
-            # "Вопросы от…" intro line, e.g. "Вопросы задаёт психолог-
-            # гипнотерапевт Олеся Фоминых." -- names the real topic and
-            # isn't part of the question itself.
             extracted_topic = _topic_from_announcer(m.group("theme"), m.group("who"))
-            lines = lines[1:]
+            remainder = candidate[m.end():].strip()
+            lines = ([remainder] if remainder else []) + lines[1:]
+            # question_from = candidate[: m.end()].strip().rstrip(".")
 
     split_idx = len(lines)
     for i, line in enumerate(lines):
@@ -561,9 +708,14 @@ def _build_question_and_answer(block_tags):
     answer_lines = lines[split_idx:]
 
     question_text = " ".join(question_lines).strip()
-    tag, question_text = _extract_tag_and_strip(question_text)
+    tag, question_text = _extract_tag_and_strip(question_text, expected_topic)
 
     correct_answer, players_answers = _parse_answer_block(answer_lines)
+
+    # sometimes the correct answer is missing
+    # then it coincides with ther last players_answers
+    if not correct_answer and players_answers:
+        correct_answer = players_answers[-1]["answer"]
 
     media = [{"filename": inline_filename, "url": inline_url}] if inline_filename else []
 
@@ -574,8 +726,10 @@ def _build_question_and_answer(block_tags):
         "tag": tag,
         "media": media,
         "extracted_topic": extracted_topic,
+        # "question_from": question_from,
     }
 
+# questions_from = {}
 
 # --------------------------------------------------------------------------
 # top level parse
@@ -631,6 +785,22 @@ def parse_svoya_igra(html_content, air_date, index, download_content=True):
     # the literal "Вопросы от…" heading text without repeating the intro, so
     # remember the resolved name here and reuse it for the rest of the round.
     active_from_topic_name = None
+    # True once `active_from_topic_name` was set directly from an explicit
+    # reveal figure's caption (e.g. "Вопросы от группы «Самоцветы»") for the
+    # current heading, rather than guessed from an announcer sentence in the
+    # question text -- takes priority over any (possibly less reliable)
+    # topic guess extracted from the block's own text.
+    topic_locked_by_figure = False
+
+    # In older (pre-~2005) pages, a "Кот в мешке" reveal figure sometimes
+    # appears *before* its own <h4> grid-slot heading (rather than after it,
+    # as in newer pages), e.g. a figure captioned "Химия (30)" followed by
+    # an unrelated-looking <h4>Театр (30)</h4> -- "Театр" here is just the
+    # (irrelevant) grid slot the player picked; "Химия" is the real, revealed
+    # topic. Remember such a reveal here so the *next* <h4> heading (if its
+    # own price matches) can adopt the revealed topic instead of its own
+    # literal heading text.
+    pending_cat_reveal = None
 
     def download_media(media_list):
         filenames = []
@@ -645,7 +815,7 @@ def parse_svoya_igra(html_content, air_date, index, download_content=True):
         return filenames
 
     def flush_current():
-        nonlocal carried_media, current_block_tags, have_pending_heading, active_from_topic_name
+        nonlocal carried_media, current_block_tags, have_pending_heading, active_from_topic_name, topic_locked_by_figure, pending_cat_reveal
         if not have_pending_heading:
             return
         if not current_block_tags:
@@ -656,21 +826,29 @@ def parse_svoya_igra(html_content, air_date, index, download_content=True):
                 "tag": None,
                 "media": [],
                 "extracted_topic": None,
+                # "question_from": "",
             }
         else:
-            parsed = _build_question_and_answer(current_block_tags)
+            parsed = _build_question_and_answer(current_block_tags, current_topic)
 
         media_list = carried_media + parsed["media"]
 
         topic = current_topic
         price = current_price
         if topic is not None and topic.startswith(QUESTIONS_FROM_PREFIX):
-            if parsed.get("extracted_topic"):
+            if topic_locked_by_figure and active_from_topic_name:
+                topic = active_from_topic_name
+            elif parsed.get("extracted_topic"):
                 topic = parsed["extracted_topic"]
                 active_from_topic_name = topic
             elif active_from_topic_name:
                 topic = active_from_topic_name
         elif topic is None and parsed.get("extracted_topic"):
+            topic = parsed["extracted_topic"]
+        elif parsed.get("tag") == "cat" and parsed.get("extracted_topic"):
+            # An inline "Тема: <b>X</b>" construct (or, in old pages, a
+            # reveal figure) named a real topic that differs from this grid
+            # slot's own literal heading text -- trust it over the heading.
             topic = parsed["extracted_topic"]
 
         if not parsed["question"] and not parsed["answer"]:
@@ -681,6 +859,7 @@ def parse_svoya_igra(html_content, air_date, index, download_content=True):
             carried_media = media_list
             current_block_tags = []
             have_pending_heading = False
+            topic_locked_by_figure = False
             return
 
         content_filenames = download_media(media_list)
@@ -696,11 +875,19 @@ def parse_svoya_igra(html_content, air_date, index, download_content=True):
             "answer": parsed["answer"],
             "players_answers": parsed["players_answers"],
         }
+        # if parsed.get("question_from"):
+        #     questions_from[index] = parsed["question_from"]
         entries.append(entry)
 
         carried_media = []
         current_block_tags = []
         have_pending_heading = False
+        topic_locked_by_figure = False
+        # This heading's content was resolved directly (not via an
+        # old-style pre-heading reveal awaiting its grid-slot <h4>), so any
+        # pending reveal is now stale -- drop it rather than letting it leak
+        # into an unrelated later heading.
+        pending_cat_reveal = None
 
     for tag in all_tags:
         if tag.name == "h2":
@@ -737,6 +924,8 @@ def parse_svoya_igra(html_content, air_date, index, download_content=True):
             flush_current()
             current_round = round_number
             active_from_topic_name = None
+            topic_locked_by_figure = False
+            pending_cat_reveal = None
             if heading_text.startswith("Финальный раунд"):
                 current_topic = None
                 current_price = None
@@ -755,8 +944,18 @@ def parse_svoya_igra(html_content, air_date, index, download_content=True):
                 flush_current()  # scoreboard heading, not a question
                 continue
             flush_current()
-            current_topic, current_price = _split_topic_price(heading_text)
+            heading_topic, heading_price = _split_topic_price(heading_text)
+            if pending_cat_reveal is not None and pending_cat_reveal["price"] == heading_price:
+                # Old-style page layout: a reveal figure naming the real
+                # topic appeared *before* this <h4>, which is just the grid
+                # slot's own (irrelevant) label -- use the revealed topic
+                # instead of the heading's literal text.
+                current_topic, current_price = pending_cat_reveal["topic"], heading_price
+            else:
+                current_topic, current_price = heading_topic, heading_price
+            pending_cat_reveal = None
             have_pending_heading = True
+            topic_locked_by_figure = False
             continue
 
         if tag.name == "ul":
@@ -787,7 +986,7 @@ def parse_svoya_igra(html_content, air_date, index, download_content=True):
                     # answer-less entry, and keep collecting the real
                     # question under the same heading.
                     if current_block_tags:
-                        parsed = _build_question_and_answer(current_block_tags)
+                        parsed = _build_question_and_answer(current_block_tags, current_topic)
                         if not parsed["question"] and not parsed["answer"]:
                             if parsed.get("extracted_topic"):
                                 current_topic = parsed["extracted_topic"]
@@ -817,6 +1016,28 @@ def parse_svoya_igra(html_content, air_date, index, download_content=True):
                 current_topic, current_price = fc_topic, fc_price
                 current_block_tags = []
                 have_pending_heading = True
+                # Remember this reveal in case it turns out to be an
+                # old-style page where this figure actually precedes its own
+                # <h4> grid-slot heading (which would otherwise overwrite
+                # `current_topic` with the wrong, literal heading text).
+                pending_cat_reveal = {"topic": fc_topic, "price": fc_price}
+            elif (
+                current_topic is not None
+                and current_topic.startswith(QUESTIONS_FROM_PREFIX)
+                and fc_text.startswith(QUESTIONS_FROM_PREFIX)
+            ):
+                # A "Вопросы от…" guest is sometimes introduced by a plain
+                # illustrative figure whose caption directly names them
+                # (e.g. "Вопросы от группы «Самоцветы»"), with no "(price)"
+                # suffix (unlike the "same_question_reveal" case above).
+                # That's a more reliable topic name than whatever an
+                # announcer sentence in the question text might resolve to
+                # (e.g. "Вопросы задают участники группы «Самоцветы»." isn't
+                # matched by the singular-guest ANNOUNCER_RE wording), so
+                # lock it in for this heading (and the rest of the round).
+                current_topic = fc_text
+                active_from_topic_name = fc_text
+                topic_locked_by_figure = True
             # else: an unrelated illustrative figure (participant photo,
             # studio picture, final scoreboard picture) -> ignore.
             continue
@@ -886,6 +1107,9 @@ def main(argv=None):
             air_date = "-".join(game_data['date'].split('-')[::-1])
             questions = parse_svoya_igra(review_html, air_date, key, args.media)
             print(f"in game {key} parsed {len(questions)} questions")
+    # pickle_path = os.path.join(script_dir, "questions_from.pkl")
+    # with open(pickle_path, "wb") as f:
+    #    pickle.dump(questions_from, f)
     return 0
 
 
