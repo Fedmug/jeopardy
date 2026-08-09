@@ -8,17 +8,28 @@ dependencies = [
     "black>=26.3.1",
     "browser-cookie3>=0.20.1",
     "easyocr>=1.7.2",
+    "google>=3.0.0",
     "google-genai>=2.10.0",
+    "google-generativeai>=0.8.6",
     "imagehash>=4.3.2",
     "jupyter>=1.1.1",
+    "kagglehub>=1.0.2",
+    "marimo>=0.23.14",
     "matplotlib>=3.10.9",
     "mypy>=1.20.2",
     "numpy>=2.4.4",
+    "openai>=2.45.0",
     "openai-whisper>=20250625",
     "opencv-python>=4.13.0.92",
     "paddle",
     "paddleocr>=2.10.0",
     "paddlepaddle>=3.3.1",
     "pandas>=3.0.3",
+    "pydantic-ai>=2.9.0",
     "yt-dlp>=2026.3.17",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
 ]
