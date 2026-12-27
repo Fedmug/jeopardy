@@ -9,6 +9,11 @@ from rapidfuzz import process, fuzz
 from .draft import clean
 
 
+def _text(field):
+    """Older archives store plain strings. Media-only clues may omit text."""
+    return field if isinstance(field, str) else (field or {}).get("text") or ""
+
+
 def build(root, path, excluded=(1928, 2264)):
     tmp = path.with_suffix(".building")
     if tmp.exists():
@@ -26,8 +31,8 @@ def build(root, path, excluded=(1928, 2264)):
         if game in excluded:
             continue
         for r in json.loads(file.read_bytes()):
-            text = r["question"]["text"]
-            answer = r["answer"]["text"]
+            text = _text(r["question"])
+            answer = _text(r["answer"])
             date = r["air_date"]
             db.execute(
                 "INSERT INTO clues VALUES (?,?,?,?,?)",

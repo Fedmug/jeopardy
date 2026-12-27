@@ -36,7 +36,8 @@ def test_consensus():
     assert consensus([]) == ""
 
 
-def test_dictionary_dates(tmp_path):
+@pytest.mark.parametrize("legacy", [True, False])
+def test_dictionary_dates(tmp_path, legacy):
     for i, year in [(1, 2020), (1928, 2022), (2264, 2026), (3000, 2027)]:
         folder = tmp_path / str(i)
         folder.mkdir()
@@ -44,18 +45,30 @@ def test_dictionary_dates(tmp_path):
             encode(
                 [
                     dict(
-                        question=dict(text="Первый космонавт Земли"),
-                        answer=dict(text="Гагарин"),
+                        question=(
+                            "Первый космонавт Земли"
+                            if legacy
+                            else dict(text="Первый космонавт Земли")
+                        ),
+                        answer="Гагарин" if legacy else dict(text="Гагарин"),
                         topic="Космос",
                         air_date=f"{year}-01-01",
-                    )
+                    ),
+                    dict(
+                        question=dict(content=["image.jpg"]),
+                        answer={},
+                        topic="Год на картине",
+                        air_date=f"{year}-01-01",
+                    ),
                 ]
             )
         )
     path = tmp_path / "index.sqlite"
     build(tmp_path, path)
     db = Lexicon(path, "2026-12-01")
-    assert [r["game"] for r in db.similar("Первый космонавт")] == [1]
+    assert [(r["game"], r["answer"]) for r in db.similar("Первый космонавт")] == [
+        (1, "Гагарин")
+    ]
     assert db.similar("Первый космонавт Земли") == []
     db.db.close()
 
