@@ -169,6 +169,22 @@ nav span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+nav .question-type {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+}
+nav .question-type.cat {
+  background: #eee5ff;
+  color: #59328c;
+}
+nav .question-type.auction {
+  background: #ffebc4;
+  color: #804000;
+}
 nav b {
   color: var(--muted);
   min-width: 24px;
@@ -500,6 +516,9 @@ dialog::backdrop {
   nav button {
     width: 92px;
     flex: none;
+  }
+  nav button:has(.question-type) {
+    width: 156px;
   }
   nav small {
     display: none;

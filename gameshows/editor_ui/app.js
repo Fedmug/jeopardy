@@ -145,11 +145,18 @@ function list() {
     const b = btn("", () => go(i));
     const problems = recognitionWarnings(it);
     b.classList.toggle("risk", !it.checked && problems.length > 0);
-    b.title = [r.topic, r.price || "—", ...problems].join(" · ");
+    const special = r.round !== "final" && (r.tag === "cat" || r.tag === "auction");
+    const type = special ? $("tag").querySelector(`option[value="${r.tag}"]`).textContent : "";
+    b.title = [type, r.topic, r.price || "—", ...problems].filter(Boolean).join(" · ");
     b.append(
       el("b", (it.checked ? "✓" : "") + (i + 1)),
       el("span", r.topic || "Без темы"),
     );
+    if (special) {
+      const badge = el("span", r.tag === "cat" ? "Кот" : type, "question-type " + r.tag);
+      badge.setAttribute("aria-label", type);
+      b.append(badge);
+    }
     b.classList.toggle("current", i === pos);
     b.classList.toggle("ok", it.checked);
     nav.append(b);
