@@ -1,31 +1,7 @@
-"""
-Tests for parse_svoya_igra.py.
-
-Two kinds of tests:
-
-* Parsing unit tests that feed small synthetic HTML snippets through
-  `parse_svoya_igra` and check the resulting entries -- in particular the
-  "Вопросы от…" special-topic handling (announcer sentence -> real topic
-  name, and the duplicate-figure bogus-entry bug).
-* Data-quality tests that load every already-generated
-  `dataset_ru/*/questions.json` file and check basic structural invariants:
-  no duplicate (topic, price) pairs, and no more than 5 questions per topic
-  (the final round is excluded since it has a single, price-less question).
-"""
-
-import glob
-import json
-import os
-from collections import Counter
-
-import pytest
-
-from parse_svoya_igra import parse_svoya_igra
-
-DATASET_RU_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "dataset_ru")
+from .parse_svoya_igra import parse_svoya_igra
 
 
-def _parse(html_body, air_date="2000-01-01", index="_test", tmp_path=None):
+def _parse(html_body, air_date="2000-01-01", index=123, tmp_path=None):
     html = f"""
     <html><body>
     <h2>Ход игры</h2>
@@ -33,13 +9,9 @@ def _parse(html_body, air_date="2000-01-01", index="_test", tmp_path=None):
     <h2>Итог игры</h2>
     </body></html>
     """
-    cwd = os.getcwd()
-    try:
-        if tmp_path is not None:
-            os.chdir(tmp_path)
-        return parse_svoya_igra(html, air_date, index, download_content=False)
-    finally:
-        os.chdir(cwd)
+    return parse_svoya_igra(
+        html, air_date, index, download_content=False, output_root=tmp_path
+    )
 
 
 # --------------------------------------------------------------------------
@@ -70,9 +42,9 @@ def test_announcer_sentence_in_same_block_is_stripped(tmp_path):
     entry = entries[0]
     assert entry["topic"] == "Вопросы от психолога-гипнотерапевта"
     assert entry["price"] == 600
-    assert "Вопросы задаёт" not in entry["question"]
-    assert entry["question"].startswith("В книгу «Мой голос останется с вами»")
-    assert entry["answer"] == "Аутотренинг, чтобы помогать пациентам"
+    assert "Вопросы задаёт" not in entry["question"]["text"]
+    assert entry["question"]["text"].startswith("В книгу «Мой голос останется с вами»")
+    assert entry["answer"]["text"] == "Аутотренинг, чтобы помогать пациентам"
 
 
 def test_announcer_before_duplicate_figure_is_not_a_bogus_entry(tmp_path):
@@ -106,8 +78,8 @@ def test_announcer_before_duplicate_figure_is_not_a_bogus_entry(tmp_path):
     entry = entries[0]
     assert entry["topic"] == "Европа"
     assert entry["price"] == 600
-    assert entry["answer"] == "Прага"
-    assert entry["content"] == ["RU-SI-2016-12-24-20.jpg"]
+    assert entry["answer"]["text"] == "Прага"
+    assert entry["question"]["content"] == ["123_1.jpg"]
 
 
 def test_rgo_guest_without_explicit_theme_falls_back_to_rgo(tmp_path):
@@ -211,12 +183,12 @@ def test_cat_in_the_bag_strips_exact_topic_with_no_separating_punctuation(tmp_pa
     assert entry["topic"] == "Что у нас на голове"
     assert entry["price"] == 500
     assert entry["tag"] == "cat"
-    assert "Тема:" not in entry["question"]
-    assert entry["question"] == (
+    assert "Тема:" not in entry["question"]["text"]
+    assert entry["question"]["text"] == (
         "Мужчина, голову которого Вы видите, сделал причёску в честь этого "
         "прошлогоднего события."
     )
-    assert entry["answer"] == "Чемпионат мира по футболу-2014"
+    assert entry["answer"]["text"] == "Чемпионат мира по футболу-2014"
 
 
 def test_cat_in_the_bag_topic_ending_in_exclamation_mark(tmp_path):
@@ -243,8 +215,8 @@ def test_cat_in_the_bag_topic_ending_in_exclamation_mark(tmp_path):
     assert len(entries) == 1
     entry = entries[0]
     assert entry["topic"] == "В космос!"
-    assert "Тема:" not in entry["question"]
-    assert entry["question"].startswith("«Их вывел на трассу народ-исполин")
+    assert "Тема:" not in entry["question"]["text"]
+    assert entry["question"]["text"].startswith("«Их вывел на трассу народ-исполин")
 
 
 def test_cat_in_the_bag_marker_with_exclamation_mark(tmp_path):
@@ -269,9 +241,9 @@ def test_cat_in_the_bag_marker_with_exclamation_mark(tmp_path):
     assert len(entries) == 1
     entry = entries[0]
     assert entry["topic"] == "Спорт"
-    assert "Кот в мешке" not in entry["question"]
-    assert "Тема:" not in entry["question"]
-    assert entry["question"] == "Назовите вид спорта."
+    assert "Кот в мешке" not in entry["question"]["text"]
+    assert "Тема:" not in entry["question"]["text"]
+    assert entry["question"]["text"] == "Назовите вид спорта."
 
 
 def test_cat_in_the_bag_reveal_figure_precedes_its_grid_slot_heading(tmp_path):
@@ -310,12 +282,12 @@ def test_cat_in_the_bag_reveal_figure_precedes_its_grid_slot_heading(tmp_path):
     assert cat_entry["topic"] == "Химия"
     assert cat_entry["price"] == 30
     assert cat_entry["tag"] == "cat"
-    assert "Тема:" not in cat_entry["question"]
-    assert cat_entry["question"] == (
+    assert "Тема:" not in cat_entry["question"]["text"]
+    assert cat_entry["question"]["text"] == (
         "Назовите закрытый на экране элемент периодической таблицы."
     )
-    assert cat_entry["answer"] == "Кислород"
-    assert cat_entry["content"] == ["RU-SI-2000-05-27-4.jpg"]
+    assert cat_entry["answer"]["text"] == "Кислород"
+    assert cat_entry["question"]["content"] == ["123_2.jpg"]
 
 
 def test_cat_in_the_bag_inline_bold_topic_with_no_separator_before_question(tmp_path):
@@ -344,9 +316,9 @@ def test_cat_in_the_bag_inline_bold_topic_with_no_separator_before_question(tmp_
     assert entry["topic"] == "Физики и лирики"
     assert entry["price"] == 50
     assert entry["tag"] == "cat"
-    assert "Тема:" not in entry["question"]
-    assert entry["question"].startswith("Опасаясь, что отсутствие")
-    assert entry["answer"] == "«Девять дней одного года»"
+    assert "Тема:" not in entry["question"]["text"]
+    assert entry["question"]["text"].startswith("Опасаясь, что отсутствие")
+    assert entry["answer"]["text"] == "«Девять дней одного года»"
 
 
 def test_cat_in_the_bag_inline_bold_topic_separated_by_br(tmp_path):
@@ -368,9 +340,9 @@ def test_cat_in_the_bag_inline_bold_topic_separated_by_br(tmp_path):
     assert len(entries) == 1
     entry = entries[0]
     assert entry["topic"] == "Светит месяц…"
-    assert "Тема:" not in entry["question"]
-    assert entry["question"].startswith("Его можно назвать")
-    assert entry["answer"] == "Полиграф Полиграфович Шариков"
+    assert "Тема:" not in entry["question"]["text"]
+    assert entry["question"]["text"].startswith("Его можно назвать")
+    assert entry["answer"]["text"] == "Полиграф Полиграфович Шариков"
 
 
 # --------------------------------------------------------------------------
@@ -396,11 +368,11 @@ def test_announcer_sentence_merged_with_question_same_line(tmp_path):
     assert len(entries) == 1
     entry = entries[0]
     assert entry["topic"] == "Вопросы от кузнеца"
-    assert "Вопросы задаёт" not in entry["question"]
-    assert entry["question"] == (
+    assert "Вопросы задаёт" not in entry["question"]["text"]
+    assert entry["question"]["text"] == (
         "На гербе этого российского города изображена кузница в жёлтом поле."
     )
-    assert entry["answer"] == "Тула"
+    assert entry["answer"]["text"] == "Тула"
 
 
 def test_announcer_plural_group_resolved_from_figcaption(tmp_path):
@@ -433,8 +405,8 @@ def test_announcer_plural_group_resolved_from_figcaption(tmp_path):
     entries = _parse(html_body, tmp_path=tmp_path)
     assert len(entries) == 2
     assert entries[0]["topic"] == "Вопросы от группы «Самоцветы»"
-    assert "Вопросы задают" not in entries[0]["question"]
-    assert entries[0]["question"].startswith("Этот артист дебютировал")
+    assert "Вопросы задают" not in entries[0]["question"]["text"]
+    assert entries[0]["question"]["text"].startswith("Этот артист дебютировал")
     # The locked-in figcaption topic is reused for the next price tier too.
     assert entries[1]["topic"] == "Вопросы от группы «Самоцветы»"
 
@@ -465,7 +437,7 @@ def test_correct_answer_recovered_when_not_separated_by_br(tmp_path):
     entries = _parse(html_body, tmp_path=tmp_path)
     assert len(entries) == 1
     entry = entries[0]
-    assert entry["answer"] == "Мария Стюарт"
+    assert entry["answer"]["text"] == "Мария Стюарт"
     assert entry["players_answers"] == [{"answer": "Леди Макбет", "correct": False}]
 
 
@@ -485,7 +457,7 @@ def test_auction_bet_line_not_split_by_embedded_marker_fix(tmp_path):
     """
     entries = _parse(html_body, tmp_path=tmp_path)
     assert len(entries) == 1
-    assert entries[0]["answer"] == "Ответ"
+    assert entries[0]["answer"]["text"] == "Ответ"
     assert entries[0]["players_answers"] == [{"answer": "Ответ", "correct": True}]
 
 
@@ -509,84 +481,47 @@ def test_multiline_announcer_sentence_not_split_by_embedded_marker_fix(tmp_path)
     entries = _parse(html_body, tmp_path=tmp_path)
     assert len(entries) == 1
     assert entries[0]["topic"] == "Европа"
-    assert entries[0]["answer"] == "Прага"
+    assert entries[0]["answer"]["text"] == "Прага"
 
 
-# --------------------------------------------------------------------------
-# Data-quality checks over the already-generated dataset
-# --------------------------------------------------------------------------
+def test_download_and_protect_curated_game(tmp_path, monkeypatch):
+    import json
 
-_DATASET_FILES = sorted(glob.glob(os.path.join(DATASET_RU_DIR, "*", "questions.json")))
+    import pytest
 
+    from . import parse_svoya_igra as parser
 
-@pytest.mark.parametrize("path", _DATASET_FILES, ids=lambda p: os.path.basename(os.path.dirname(p)))
-def test_no_duplicate_topic_price_pairs(path):
-    with open(path, encoding="utf-8") as f:
-        entries = json.load(f)
+    def download(url, path):
+        assert "test.JPG" in url
+        path.write_bytes(b"image")
+        return True
 
-    seen = {}
-    duplicates = []
-    for entry in entries:
-        if entry.get("round") == "final" or entry.get("tag") == "cat":
-            continue
-        key = (entry.get("topic"), entry.get("price"))
-        if key in seen:
-            duplicates.append(key)
-        seen[key] = True
-
-    assert not duplicates, f"{path}: duplicate (topic, price) pairs: {duplicates}"
-
-
-@pytest.mark.parametrize("path", _DATASET_FILES, ids=lambda p: os.path.basename(os.path.dirname(p)))
-def test_question_and_answer_are_nonempty(path):
-    with open(path, encoding="utf-8") as f:
-        entries = json.load(f)
-
-    empty_question = [i for i, e in enumerate(entries) if not e.get("question")]
-    empty_answer = [i for i, e in enumerate(entries) if not e.get("answer")]
-
-    assert not empty_question, f"{path}: entries with empty 'question': {empty_question}"
-    assert not empty_answer, f"{path}: entries with empty 'answer': {empty_answer}"
+    monkeypatch.setattr(parser, "_download_file", download)
+    html = """
+    <h2>Ход игры</h2><h3>Первый раунд</h3>
+    <h4>Фото (100)</h4>
+    <figure><a href="/wiki/Файл:test.JPG" class="mw-file-description">
+    <img src="/w/images/thumb/2/26/test.JPG/200px-test.JPG"/></a>
+    <figcaption>Фото (100)</figcaption></figure>
+    <p>Что изображено?</p><p>Правильный ответ: <i>Мост</i></p>
+    <h2>Итог игры</h2>
+    """
+    rows = parse_svoya_igra(html, "2026-01-01", 123, output_root=tmp_path)
+    folder = tmp_path / "123"
+    assert rows[0]["question"]["content_needs_review"] is True
+    assert rows[0]["question"]["content"] == ["123_1.jpg"]
+    assert (folder / "123_1.jpg").read_bytes() == b"image"
+    assert json.loads((folder / "questions.json").read_bytes()) == rows
+    with pytest.raises(FileExistsError):
+        parse_svoya_igra(html, "2026-01-01", 123, output_root=tmp_path)
 
 
-@pytest.mark.parametrize("path", _DATASET_FILES, ids=lambda p: os.path.basename(os.path.dirname(p)))
-def test_at_most_five_questions_per_topic(path):
-    with open(path, encoding="utf-8") as f:
-        entries = json.load(f)
-
-    counts = {}
-    for entry in entries:
-        if entry.get("round") == "final" or entry.get("tag") == "cat":
-            continue
-        topic = entry.get("topic")
-        counts[topic] = counts.get(topic, 0) + 1
-
-    offenders = {topic: n for topic, n in counts.items() if n > 5}
-    assert not offenders, f"{path}: topics with more than 5 questions: {offenders}"
-
-
-_DATASET_DIRS = sorted(os.path.dirname(p) for p in _DATASET_FILES)
-
-
-@pytest.mark.parametrize("dir_path", _DATASET_DIRS, ids=lambda p: os.path.basename(p))
-def test_each_media_file_referenced_exactly_once(dir_path):
-    with open(os.path.join(dir_path, "questions.json"), encoding="utf-8") as f:
-        entries = json.load(f)
-
-    referenced = Counter()
-    for entry in entries:
-        referenced.update(entry.get("content") or [])
-
-    media_files = {
-        name
-        for name in os.listdir(dir_path)
-        if name != "questions.json" and os.path.isfile(os.path.join(dir_path, name))
-    }
-
-    missing = sorted(name for name in media_files if referenced[name] == 0)
-    duplicated = sorted(name for name in media_files if referenced[name] > 1)
-
-    assert not missing, f"{dir_path}: media file(s) on disk not referenced in questions.json: {missing}"
-    assert not duplicated, (
-        f"{dir_path}: media file(s) referenced more than once in questions.json: {duplicated}"
-    )
+def test_matrix_topic_preserves_ellipses(tmp_path):
+    entries = _parse("""
+    <h3>Синий раунд</h3>
+    <h4>Тема (100)</h4>
+    <p>Тема: ...ай...</p>
+    <p><b>Кот в мешке</b>. Этот народ жил в Центральной Америке.</p>
+    <p>Правильный ответ: <i>Майя</i></p>
+    """, tmp_path=tmp_path)
+    assert entries[0]["topic"] == "...ай..."

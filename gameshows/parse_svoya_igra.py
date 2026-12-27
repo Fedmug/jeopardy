@@ -3,9 +3,9 @@ Parser for "Своя игра" (Russian Jeopardy!) review pages (wiki-style HTML
 
 Usage:
     from parse_svoya_igra import parse_svoya_igra
-    entries = parse_svoya_igra(html_content, air_date='21-04-2004', index=678)
+    entries = parse_svoya_igra(html_content, air_date='2004-04-21', index=678)
 
-This writes datasets_ru/{index}/question.json (the full list of entries) and
+This writes dataset_ru/{index}/questions.json (the full list of entries) and
 downloads any referenced audio/images into that same folder, in addition to
 returning the entries list.
 
@@ -32,22 +32,26 @@ editorial conventions were reverse-engineered from the sample page):
   text of its own never produces a standalone entry -- any media it carries
   is folded into the next entry that actually has question/answer content.
 * The final round has no <h4> headings; topic comes from a "Тема: X" line,
-  price is not fixed (players wager individually) so it is stored as null.
-* Every entry's "content" field is a list of filenames (empty list if the
-  question has no attached media -- it can contain more than one file, e.g.
-  an audio clip plus a reveal image for a "cat in the bag" question).
+  so its price is omitted.
+* Ambiguous wiki attachments go in question.content pending manual review.
 """
 
 import argparse
-import pickle
-import requests
 import json
 import os
 import re
 import urllib.parse
 import urllib.request
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
+import requests
 from bs4 import BeautifulSoup, NavigableString, Tag
+
+if __package__:
+    from .corpus import encode, normalize
+else:
+    from corpus import encode, normalize
 
 WIKI_BASE = "https://gameshows.ru"
 
@@ -672,7 +676,7 @@ def _build_question_and_answer(block_tags, expected_topic=None):
     if lines and extracted_topic is None:
         m = tema_re.match(lines[0])
         if m:
-            extracted_topic = m.group(1).strip().rstrip(".")
+            extracted_topic = re.sub(r"(?<!\.)\.$", "", m.group(1).strip())
             lines = lines[1:]
 
     question_from = ""
@@ -735,37 +739,16 @@ def _build_question_and_answer(block_tags, expected_topic=None):
 # top level parse
 # --------------------------------------------------------------------------
 
-def parse_svoya_igra(html_content, air_date, index, download_content=True):
-    """
-    Parse a single game's review page HTML, return the list of question
-    dicts, AND persist them as JSON to disk.
-
-    Output layout (created at the start of the call):
-        datasets_ru/{index}/question.json   <- the full list of entries
-        datasets_ru/{index}/<filename>      <- any downloaded audio/images
-
-    `air_date` tags each entry with the game air date. `index` identifies the game
-    (e.g. "01-03" for RU-SI-2004-01-03) and is used as the output subfolder
-    name.
-
-    Each entry's "content" field is always a list of filenames (empty list
-    if the question had no attached media). A single question can have more
-    than one file - most commonly a "Кот в мешке" (cat-in-the-bag) question,
-    which is laid out across the source HTML as: the grid heading the player
-    picked (frequently carrying just an audio clip and no visible question
-    text of its own, since the *real* question is revealed after selection),
-    followed by a <figure> whose caption gives the actually-revealed topic
-    and price, followed by the real question text. Both the grid heading's
-    audio and the reveal image belong to that single revealed question, so
-    they end up together in one entry's "content" list. Headings with no
-    question/answer text of their own never produce a standalone entry --
-    any media they carry is folded into the next entry that actually has
-    question/answer content.
-    """
+def parse_svoya_igra(html_content, air_date, index, download_content=True, *, output_root=None):
+    """Parse an episode and write a new directory. Never replace a curated episode."""
+    root = Path(output_root) if output_root is not None else Path(__file__).resolve().parents[1] / "dataset_ru"
+    if not str(index).isdecimal():
+        raise ValueError("Expected a numeric episode number")
+    output_dir = root / str(index)
+    if output_dir.exists():
+        raise FileExistsError(f"{output_dir} exists. Select another output root to compare.")
     soup = BeautifulSoup(html_content, "html.parser")
-
-    output_dir = os.path.join("../dataset_ru", str(index))
-    os.makedirs(output_dir, exist_ok=True)
+    urls = {}
 
     all_tags = soup.find_all(["h2", "h3", "h4", "p", "ul", "figure"])
 
@@ -802,16 +785,14 @@ def parse_svoya_igra(html_content, air_date, index, download_content=True):
     # literal heading text.
     pending_cat_reveal = None
 
-    def download_media(media_list):
+    def collect_media(media_list):
         filenames = []
-        for m in media_list:
-            fn = m.get("filename")
-            if not fn:
-                continue
-            filenames.append(fn)
-            url = m.get("url")
-            if url and download_content:
-                _download_file(url, os.path.join(output_dir, fn))
+        for item in media_list:
+            name = item.get("filename")
+            if name and name not in filenames:
+                filenames.append(name)
+                if item.get("url"):
+                    urls[name] = item["url"]
         return filenames
 
     def flush_current():
@@ -862,7 +843,7 @@ def parse_svoya_igra(html_content, air_date, index, download_content=True):
             topic_locked_by_figure = False
             return
 
-        content_filenames = download_media(media_list)
+        content_filenames = collect_media(media_list)
 
         entry = {
             "air_date": air_date,
@@ -1054,17 +1035,25 @@ def parse_svoya_igra(html_content, air_date, index, download_content=True):
     # page ended on a bare media reference), attach it to the last entry we
     # produced rather than silently losing it.
     if carried_media and entries:
-        extra_filenames = download_media(carried_media)
+        extra_filenames = collect_media(carried_media)
         entries[-1]["content"].extend(
             fn for fn in extra_filenames if fn not in entries[-1]["content"]
         )
     elif carried_media:
         print(f"  [warn] {len(carried_media)} media file(s) could not be attached to any question")
 
-    out_path = os.path.join(output_dir, "questions.json")
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=2)
-
+    if not entries:
+        raise ValueError(f"No questions parsed for {index}")
+    names = normalize(entries, index)
+    root.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=root) as tmp:
+        stage = Path(tmp)
+        if download_content:
+            for src, dst in names.items():
+                if src not in urls or not _download_file(urls[src], stage / dst):
+                    raise OSError(f"Failed to download {src}")
+        (stage / "questions.json").write_bytes(encode(entries))
+        stage.rename(output_dir)
     return entries
 
 
@@ -1080,6 +1069,7 @@ def main(argv=None):
     parser.add_argument("--start", type=int, required=True, help="Start key (inclusive)")
     parser.add_argument("--end", type=int, required=True, help="End key (inclusive)")
     parser.add_argument("--media", action=argparse.BooleanOptionalAction, default=True, help="Download media files")
+    parser.add_argument("--output-root", type=Path, default=Path(__file__).resolve().parents[1] / ".work" / "imports")
     args = parser.parse_args(argv)
 
     if args.start > args.end:
@@ -1087,7 +1077,6 @@ def main(argv=None):
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
     games_path = os.path.join(script_dir, "games.json")
-    # dataset_root = os.path.join(os.path.pardir(script_dir), "dataset_ru")
 
     with open(games_path, "r", encoding="utf-8") as f:
         games = json.load(f)
@@ -1100,16 +1089,15 @@ def main(argv=None):
             continue
 
         if args.start <= numeric_key <= args.end:
-            # if os.path.exists(os.path.join(dataset_root, key)):
-            #     print(f"[{key}] skipping (already exists)")
-            #     continue
-            review_html = requests.get(game_data['link'], headers=headers, timeout=10).text
+            if (args.output_root / key).exists():
+                print(f'[{key}] skipping existing episode')
+                continue
+            response = requests.get(game_data['link'], headers=headers, timeout=10)
+            response.raise_for_status()
+            review_html = response.text
             air_date = "-".join(game_data['date'].split('-')[::-1])
-            questions = parse_svoya_igra(review_html, air_date, key, args.media)
+            questions = parse_svoya_igra(review_html, air_date, key, args.media, output_root=args.output_root)
             print(f"in game {key} parsed {len(questions)} questions")
-    # pickle_path = os.path.join(script_dir, "questions_from.pkl")
-    # with open(pickle_path, "wb") as f:
-    #    pickle.dump(questions_from, f)
     return 0
 
 
