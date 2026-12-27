@@ -1,0 +1,214 @@
+{
+    "$defs": {
+        "Answer": {
+            "additionalProperties": false,
+            "properties": {
+                "text": {
+                    "pattern": "\\S",
+                    "title": "Text",
+                    "type": "string"
+                },
+                "content": {
+                    "items": {
+                        "pattern": "\\S",
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "title": "Content",
+                    "type": "array"
+                }
+            },
+            "required": [
+                "text"
+            ],
+            "title": "Answer",
+            "type": "object"
+        },
+        "Entry": {
+            "additionalProperties": false,
+            "properties": {
+                "is_reliable": {
+                    "default": true,
+                    "title": "Is Reliable",
+                    "type": "boolean"
+                },
+                "topics": {
+                    "items": {
+                        "$ref": "#/$defs/Subject"
+                    },
+                    "minItems": 1,
+                    "title": "Topics",
+                    "type": "array"
+                },
+                "index": {
+                    "exclusiveMinimum": 0,
+                    "title": "Index",
+                    "type": "integer"
+                },
+                "air_date": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "title": "Air Date",
+                    "type": "string"
+                },
+                "topic": {
+                    "pattern": "\\S",
+                    "title": "Topic",
+                    "type": "string"
+                },
+                "price": {
+                    "title": "Price",
+                    "type": "integer"
+                },
+                "round": {
+                    "enum": [
+                        1,
+                        2,
+                        3,
+                        "final"
+                    ],
+                    "title": "Round"
+                },
+                "tag": {
+                    "enum": [
+                        "cat",
+                        "auction",
+                        "svoya_igra"
+                    ],
+                    "title": "Tag",
+                    "type": "string"
+                },
+                "question": {
+                    "$ref": "#/$defs/Question"
+                },
+                "answer": {
+                    "$ref": "#/$defs/Answer"
+                },
+                "comment": {
+                    "pattern": "\\S",
+                    "title": "Comment",
+                    "type": "string"
+                },
+                "players_answers": {
+                    "items": {
+                        "$ref": "#/$defs/PlayerAnswer"
+                    },
+                    "minItems": 1,
+                    "title": "Players Answers",
+                    "type": "array"
+                }
+            },
+            "required": [
+                "index",
+                "air_date",
+                "topic",
+                "round",
+                "question",
+                "answer"
+            ],
+            "title": "Entry",
+            "type": "object"
+        },
+        "PlayerAnswer": {
+            "additionalProperties": false,
+            "properties": {
+                "answer": {
+                    "title": "Answer",
+                    "type": "string"
+                },
+                "correct": {
+                    "title": "Correct",
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "answer",
+                "correct"
+            ],
+            "title": "PlayerAnswer",
+            "type": "object"
+        },
+        "Question": {
+            "additionalProperties": false,
+            "properties": {
+                "text": {
+                    "anyOf": [
+                        {
+                            "pattern": "\\S",
+                            "type": "string"
+                        },
+                        {
+                            "const": "",
+                            "type": "string"
+                        }
+                    ],
+                    "title": "Text"
+                },
+                "content": {
+                    "items": {
+                        "pattern": "\\S",
+                        "type": "string"
+                    },
+                    "minItems": 1,
+                    "title": "Content",
+                    "type": "array"
+                },
+                "voice": {
+                    "pattern": "\\S",
+                    "title": "Voice",
+                    "type": "string"
+                },
+                "content_needs_review": {
+                    "const": true,
+                    "title": "Content Needs Review",
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "text"
+            ],
+            "title": "Question",
+            "type": "object"
+        },
+        "Subject": {
+            "additionalProperties": false,
+            "properties": {
+                "topic": {
+                    "enum": [
+                        "Наука",
+                        "Природа",
+                        "Медицина",
+                        "География",
+                        "История",
+                        "Общество",
+                        "Религия и мифология",
+                        "Литература",
+                        "Язык",
+                        "Искусство",
+                        "Музыка",
+                        "Кино и сцена",
+                        "Спорт",
+                        "Техника",
+                        "Быт и культура"
+                    ],
+                    "title": "Topic",
+                    "type": "string"
+                },
+                "subtopic": {
+                    "pattern": "\\S",
+                    "title": "Subtopic",
+                    "type": "string"
+                }
+            },
+            "required": [
+                "topic"
+            ],
+            "title": "Subject",
+            "type": "object"
+        }
+    },
+    "items": {
+        "$ref": "#/$defs/Entry"
+    },
+    "minItems": 1,
+    "type": "array"
+}

@@ -1,0 +1,169 @@
+{"game": "1", "index": 42, "issue": "duplicate_price", "value": {"key": [2, "Слава зодчим!", 80], "indices": [42, 43]}, "status": "review"}
+{"game": "2", "index": 17, "issue": "duplicate_price", "value": {"key": [2, "Сказка — ложь", 60], "indices": [17, 19]}, "status": "review"}
+{"game": "3", "index": 35, "issue": "duplicate_price", "value": {"key": [2, "Караул! Тараканы!", 40], "indices": [35, 56]}, "status": "review"}
+{"game": "25", "index": 35, "issue": "duplicate_price", "value": {"key": [2, "Их знают все", 80], "indices": [35, 41]}, "status": "review"}
+{"game": "28", "index": 38, "issue": "duplicate_price", "value": {"key": [2, "Музыка", 40], "indices": [38, 40]}, "status": "review"}
+{"game": "42", "index": 45, "issue": "duplicate_price", "value": {"key": [2, "Умный в горы", 100], "indices": [45, 56]}, "status": "review"}
+{"game": "45", "index": 10, "issue": "duplicate_price", "value": {"key": [1, "В мире формул", 50], "indices": [10, 20]}, "status": "review"}
+{"game": "50", "index": 47, "issue": "duplicate_price", "value": {"key": [2, "Нитка", 100], "indices": [47, 55]}, "status": "review"}
+{"game": "50", "index": 47, "issue": "too_many", "value": {"key": [2, "Нитка"], "indices": [47, 48, 49, 50, 51, 55]}, "status": "review"}
+{"game": "57", "index": 1, "issue": "duplicate_price", "value": {"key": [1, "Дела духовные", 30], "indices": [1, 3]}, "status": "review"}
+{"game": "62", "index": 42, "issue": "duplicate_price", "value": {"key": [2, "Контора пишет", 100], "indices": [42, 52]}, "status": "review"}
+{"game": "64", "index": 31, "issue": "duplicate_price", "value": {"key": [2, "Цирк", 80], "indices": [31, 45]}, "status": "review"}
+{"game": "69", "index": 17, "issue": "duplicate_price", "value": {"key": [1, "Поэзия", 50], "indices": [17, 20]}, "status": "review"}
+{"game": "81", "index": 15, "issue": "duplicate_price", "value": {"key": [1, "Счастье", 30], "indices": [15, 22]}, "status": "review"}
+{"game": "89", "index": 18, "issue": "duplicate_price", "value": {"key": [1, "Музыка", 50], "indices": [18, 25]}, "status": "review"}
+{"game": "147", "index": 1, "issue": "duplicate_price", "value": {"key": [1, "Двенадцать месяцев", 50], "indices": [1, 15]}, "status": "review"}
+{"game": "154", "index": 4, "issue": "duplicate_price", "value": {"key": [1, "Лягушки", 30], "indices": [4, 7, 8]}, "status": "review"}
+{"game": "160", "index": 51, "issue": "duplicate_price", "value": {"key": [2, "Луна", 60], "indices": [51, 52]}, "status": "review"}
+{"game": "177", "index": 49, "issue": "duplicate_price", "value": {"key": [2, "Театр", 100], "indices": [49, 51]}, "status": "review"}
+{"game": "180", "index": 27, "issue": "duplicate_price", "value": {"key": [2, "Искусство и одежда", 100], "indices": [27, 33]}, "status": "review"}
+{"game": "180", "index": 27, "issue": "too_many", "value": {"key": [2, "Искусство и одежда"], "indices": [27, 31, 32, 33, 43, 53]}, "status": "review"}
+{"game": "181", "index": 30, "issue": "duplicate_price", "value": {"key": [2, "Страны и народы", 40], "indices": [30, 49]}, "status": "review"}
+{"game": "185", "index": 36, "issue": "duplicate_price", "value": {"key": [2, "Прозвища", 40], "indices": [36, 39]}, "status": "review"}
+{"game": "192", "index": 19, "issue": "duplicate_price", "value": {"key": [1, "О, женщины!", 20], "indices": [19, 20]}, "status": "review"}
+{"game": "197", "index": 1, "issue": "duplicate_price", "value": {"key": [1, "Всё о золоте", 50], "indices": [1, 5]}, "status": "review"}
+{"game": "213", "index": 28, "issue": "duplicate_price", "value": {"key": [2, "Города и храмы", 20], "indices": [28, 53]}, "status": "review"}
+{"game": "225", "index": 19, "issue": "duplicate_price", "value": {"key": [1, "Ароматы", 40], "indices": [19, 20]}, "status": "review"}
+{"game": "231", "index": 5, "issue": "duplicate_price", "value": {"key": [1, "Сказка — ложь", 30], "indices": [5, 10]}, "status": "review"}
+{"game": "239", "index": 21, "issue": "duplicate_price", "value": {"key": [1, "Реки", 30], "indices": [21, 23]}, "status": "review"}
+{"game": "240", "index": 4, "issue": "duplicate_price", "value": {"key": [1, "Суоми", 40], "indices": [4, 20]}, "status": "review"}
+{"game": "240", "index": 13, "issue": "duplicate_price", "value": {"key": [1, "Не только о птицах", 30], "indices": [13, 18]}, "status": "review"}
+{"game": "247", "index": 9, "issue": "duplicate_price", "value": {"key": [1, "Прозвища", 20], "indices": [9, 20]}, "status": "review"}
+{"game": "247", "index": 1, "issue": "too_many", "value": {"key": [1, "Прозвища"], "indices": [1, 7, 8, 9, 20, 28]}, "status": "review"}
+{"game": "251", "index": 34, "issue": "duplicate_price", "value": {"key": [2, "Чашка чаю", 80], "indices": [34, 37]}, "status": "review"}
+{"game": "264", "index": 6, "issue": "duplicate_price", "value": {"key": [1, "Переходы", 30], "indices": [6, 7]}, "status": "review"}
+{"game": "274", "index": 5, "issue": "duplicate_price", "value": {"key": [1, "Англия и Россия", 20], "indices": [5, 7]}, "status": "review"}
+{"game": "277", "index": 31, "issue": "duplicate_price", "value": {"key": [2, "Всего одна буква", 80], "indices": [31, 32]}, "status": "review"}
+{"game": "284", "index": 37, "issue": "duplicate_price", "value": {"key": [2, "Камни и минералы", 60], "indices": [37, 38]}, "status": "review"}
+{"game": "289", "index": 26, "issue": "duplicate_price", "value": {"key": [2, "Боги и богини", 60], "indices": [26, 31]}, "status": "review"}
+{"game": "300", "index": 41, "issue": "duplicate_price", "value": {"key": [2, "Стрелы", 100], "indices": [41, 45]}, "status": "review"}
+{"game": "317", "index": 27, "issue": "duplicate_price", "value": {"key": [2, "Быки", 80], "indices": [27, 49]}, "status": "review"}
+{"game": "325", "index": 26, "issue": "duplicate_price", "value": {"key": [2, "Музеи", 60], "indices": [26, 30]}, "status": "review"}
+{"game": "329", "index": 32, "issue": "duplicate_price", "value": {"key": [2, "Знаки и символы", 60], "indices": [32, 34]}, "status": "review"}
+{"game": "338", "index": 27, "issue": "duplicate_price", "value": {"key": [2, "Фокус-покус", 60], "indices": [27, 29]}, "status": "review"}
+{"game": "344", "index": 34, "issue": "duplicate_price", "value": {"key": [2, "Музыка", 600], "indices": [34, 35]}, "status": "review"}
+{"game": "344", "index": 46, "issue": "duplicate_price", "value": {"key": [3, "Колода карт", 900], "indices": [46, 47]}, "status": "review"}
+{"game": "346", "index": 1, "issue": "duplicate_price", "value": {"key": [1, "…ад… или …рай…", 500], "indices": [1, 15]}, "status": "review"}
+{"game": "348", "index": 44, "issue": "duplicate_price", "value": {"key": [2, "Пей до дна", 600], "indices": [44, 46]}, "status": "review"}
+{"game": "351", "index": 75, "issue": "duplicate_price", "value": {"key": [3, "Птицы", 600], "indices": [75, 76]}, "status": "review"}
+{"game": "352", "index": 64, "issue": "duplicate_price", "value": {"key": [3, "Плавали, знаем!", 900], "indices": [64, 71]}, "status": "review"}
+{"game": "406", "index": 27, "issue": "duplicate_price", "value": {"key": [2, "Их знают все", 600], "indices": [27, 40]}, "status": "review"}
+{"game": "431", "index": 73, "issue": "duplicate_price", "value": {"key": [3, "В Греции всё есть", 900], "indices": [73, 76]}, "status": "review"}
+{"game": "448", "index": 18, "issue": "duplicate_price", "value": {"key": [1, "Сила есть...", 300], "indices": [18, 21]}, "status": "review"}
+{"game": "455", "index": 3, "issue": "duplicate_price", "value": {"key": [1, "Книжная красота", 500], "indices": [3, 11]}, "status": "review"}
+{"game": "461", "index": 83, "issue": "duplicate_price", "value": {"key": [3, "Дела духовные", 600], "indices": [83, 85]}, "status": "review"}
+{"game": "474", "index": 74, "issue": "duplicate_price", "value": {"key": [3, "Отдохнём?", 600], "indices": [74, 78]}, "status": "review"}
+{"game": "490", "index": 38, "issue": "duplicate_price", "value": {"key": [2, "Реклама", 600], "indices": [38, 39]}, "status": "review"}
+{"game": "507", "index": 64, "issue": "duplicate_price", "value": {"key": [3, "Эх, прокачу!", 900], "indices": [64, 67]}, "status": "review"}
+{"game": "544", "index": 40, "issue": "duplicate_price", "value": {"key": [2, "Молодой да ранний", 600], "indices": [40, 53]}, "status": "review"}
+{"game": "548", "index": 11, "issue": "missing_media", "value": "548_11.mp3", "status": "error"}
+{"game": "563", "index": 19, "issue": "duplicate_price", "value": {"key": [1, "Закон есть закон", 200], "indices": [19, 22]}, "status": "review"}
+{"game": "571", "index": 37, "issue": "duplicate_price", "value": {"key": [2, "Книжный мир", 600], "indices": [37, 46]}, "status": "review"}
+{"game": "601", "index": 84, "issue": "duplicate_price", "value": {"key": [3, "Фокус-покус", 300], "indices": [84, 86]}, "status": "review"}
+{"game": "603", "index": 23, "issue": "duplicate_price", "value": {"key": [1, "Разведки и разведчики", 200], "indices": [23, 24]}, "status": "review"}
+{"game": "621", "index": 74, "issue": "duplicate_price", "value": {"key": [3, "Сказки", 300], "indices": [74, 80]}, "status": "review"}
+{"game": "690", "index": 61, "issue": "duplicate_price", "value": {"key": [3, "Небо и земля", 600], "indices": [61, 66]}, "status": "review"}
+{"game": "700", "index": 6, "issue": "duplicate_price", "value": {"key": [1, "Левые", 400], "indices": [6, 21]}, "status": "review"}
+{"game": "722", "index": 34, "issue": "duplicate_price", "value": {"key": [2, "Канары", 600], "indices": [34, 38]}, "status": "review"}
+{"game": "723", "index": 62, "issue": "duplicate_price", "value": {"key": [3, "Театр", 1500], "indices": [62, 79]}, "status": "review"}
+{"game": "744", "index": 63, "issue": "duplicate_price", "value": {"key": [3, "Физика", 900], "indices": [63, 73]}, "status": "review"}
+{"game": "752", "index": 1, "issue": "duplicate_price", "value": {"key": [1, "Платки", 300], "indices": [1, 4]}, "status": "review"}
+{"game": "784", "index": 71, "issue": "duplicate_price", "value": {"key": [3, "Жители Сахары", 300], "indices": [71, 73]}, "status": "review"}
+{"game": "821", "index": 58, "issue": "duplicate_price", "value": {"key": [3, "Политика", 1500], "indices": [58, 70]}, "status": "review"}
+{"game": "829", "index": 69, "issue": "duplicate_price", "value": {"key": [3, "Мюзиклы", 1500], "indices": [69, 70]}, "status": "review"}
+{"game": "902", "index": 12, "issue": "duplicate_price", "value": {"key": [1, "Народная музыка", 200], "indices": [12, 13]}, "status": "review"}
+{"game": "931", "index": 57, "issue": "duplicate_price", "value": {"key": [3, "Наше старое кино", 900], "indices": [57, 58]}, "status": "review"}
+{"game": "1004", "index": 55, "issue": "duplicate_price", "value": {"key": [2, "Балет", 200], "indices": [55, 58]}, "status": "review"}
+{"game": "1004", "index": 72, "issue": "duplicate_price", "value": {"key": [3, "Люди и львы", 1200], "indices": [72, 81]}, "status": "review"}
+{"game": "1029", "index": 25, "issue": "duplicate_price", "value": {"key": [1, "Соборы России", 100], "indices": [25, 27]}, "status": "review"}
+{"game": "1047", "index": 38, "issue": "duplicate_price", "value": {"key": [2, "Политики", 200], "indices": [38, 42]}, "status": "review"}
+{"game": "1066", "index": 40, "issue": "duplicate_price", "value": {"key": [2, "Прекрасная Франция", 400], "indices": [40, 54]}, "status": "review"}
+{"game": "1076", "index": 57, "issue": "duplicate_price", "value": {"key": [3, "Дневники", 1200], "indices": [57, 72]}, "status": "review"}
+{"game": "1104", "index": 13, "issue": "duplicate_price", "value": {"key": [1, "Художники", 400], "indices": [13, 20]}, "status": "review"}
+{"game": "1113", "index": 67, "issue": "duplicate_price", "value": {"key": [3, "Площади", 300], "indices": [67, 69]}, "status": "review"}
+{"game": "1123", "index": 2, "issue": "duplicate_price", "value": {"key": [1, "Сладкая тема", 300], "indices": [2, 9]}, "status": "review"}
+{"game": "1123", "index": 42, "issue": "duplicate_price", "value": {"key": [2, "Покупай живопись!", 800], "indices": [42, 49]}, "status": "review"}
+{"game": "1166", "index": 38, "issue": "duplicate_price", "value": {"key": [2, "Homo sapiens", 200], "indices": [38, 49]}, "status": "review"}
+{"game": "1179", "index": 66, "issue": "duplicate_price", "value": {"key": [3, "Обувь", 900], "indices": [66, 72]}, "status": "review"}
+{"game": "1199", "index": 57, "issue": "duplicate_price", "value": {"key": [2, "Древний Рим", 600], "indices": [57, 58]}, "status": "review"}
+{"game": "1208", "index": 64, "issue": "duplicate_price", "value": {"key": [3, "Ошибочка вышла", 600], "indices": [64, 78]}, "status": "review"}
+{"game": "1220", "index": 76, "issue": "duplicate_price", "value": {"key": [3, "Кушать подано", 600], "indices": [76, 78]}, "status": "review"}
+{"game": "1223", "index": 35, "issue": "duplicate_price", "value": {"key": [2, "Ведьмы", 400], "indices": [35, 50]}, "status": "review"}
+{"game": "1304", "index": 2, "issue": "duplicate_price", "value": {"key": [1, "Наконец-«то»", 300], "indices": [2, 22]}, "status": "review"}
+{"game": "1306", "index": 42, "issue": "duplicate_price", "value": {"key": [2, "Мы строили, строили", 1000], "indices": [42, 47]}, "status": "review"}
+{"game": "1310", "index": 55, "issue": "duplicate_price", "value": {"key": [2, "Не только о цветах", 400], "indices": [55, 56]}, "status": "review"}
+{"game": "1311", "index": 79, "issue": "duplicate_price", "value": {"key": [3, "Мадрид на фото", 300], "indices": [79, 85]}, "status": "review"}
+{"game": "1313", "index": 34, "issue": "duplicate_price", "value": {"key": [2, "Бронетехника на фото", 800], "indices": [34, 53]}, "status": "review"}
+{"game": "1315", "index": 29, "issue": "duplicate_price", "value": {"key": [2, "Вопросы от студентки РУДНа", 1000], "indices": [29, 33]}, "status": "review"}
+{"game": "1315", "index": 40, "issue": "duplicate_price", "value": {"key": [2, "N.N.", 800], "indices": [40, 41]}, "status": "review"}
+{"game": "1317", "index": 13, "issue": "duplicate_price", "value": {"key": [1, "Клоуны в литературе", 400], "indices": [13, 14]}, "status": "review"}
+{"game": "1318", "index": 37, "issue": "duplicate_price", "value": {"key": [2, "Не столько анатомия…", 200], "indices": [37, 42]}, "status": "review"}
+{"game": "1321", "index": 67, "issue": "duplicate_price", "value": {"key": [3, "Поезда", 600], "indices": [67, 68]}, "status": "review"}
+{"game": "1324", "index": 40, "issue": "duplicate_price", "value": {"key": [2, "Звуки", 800], "indices": [40, 41]}, "status": "review"}
+{"game": "1325", "index": 78, "issue": "duplicate_price", "value": {"key": [3, "Свобода", 300], "indices": [78, 80]}, "status": "review"}
+{"game": "1330", "index": 11, "issue": "duplicate_price", "value": {"key": [1, "Автомир", 100], "indices": [11, 12]}, "status": "review"}
+{"game": "1331", "index": 58, "issue": "duplicate_price", "value": {"key": [3, "Башни на фото", 600], "indices": [58, 68]}, "status": "review"}
+{"game": "1334", "index": 70, "issue": "duplicate_price", "value": {"key": [3, "Великие битвы", 300], "indices": [70, 82]}, "status": "review"}
+{"game": "1334", "index": 71, "issue": "duplicate_price", "value": {"key": [3, "О животных", 300], "indices": [71, 73]}, "status": "review"}
+{"game": "1336", "index": 37, "issue": "duplicate_price", "value": {"key": [2, "Первые", 600], "indices": [37, 45]}, "status": "review"}
+{"game": "1336", "index": 66, "issue": "duplicate_price", "value": {"key": [3, "Реклама", 900], "indices": [66, 67, 77]}, "status": "review"}
+{"game": "1337", "index": 62, "issue": "duplicate_price", "value": {"key": [3, "Живопись", 1500], "indices": [62, 66]}, "status": "review"}
+{"game": "1338", "index": 49, "issue": "duplicate_price", "value": {"key": [2, "Книги и юбилеи", 200], "indices": [49, 51]}, "status": "review"}
+{"game": "1339", "index": 22, "issue": "duplicate_price", "value": {"key": [1, "О комарах и не только", 500], "indices": [22, 24]}, "status": "review"}
+{"game": "1352", "index": 31, "issue": "duplicate_price", "value": {"key": [2, "Волга", 1000], "indices": [31, 36]}, "status": "review"}
+{"game": "1355", "index": 82, "issue": "duplicate_price", "value": {"key": [3, "Памятники", 1500], "indices": [82, 83]}, "status": "review"}
+{"game": "1365", "index": 10, "issue": "duplicate_price", "value": {"key": [1, "Фрукты и не только", 300], "indices": [10, 14]}, "status": "review"}
+{"game": "1387", "index": 64, "issue": "duplicate_price", "value": {"key": [3, "Рок-цитаты", 900], "indices": [64, 65]}, "status": "review"}
+{"game": "1426", "index": 5, "issue": "duplicate_price", "value": {"key": [1, "Люди и животные", 500], "indices": [5, 8]}, "status": "review"}
+{"game": "1450", "index": 21, "issue": "duplicate_price", "value": {"key": [1, "Художники", 300], "indices": [21, 22]}, "status": "review"}
+{"game": "1450", "index": 67, "issue": "duplicate_price", "value": {"key": [3, "Мужчины и женщины", 900], "indices": [67, 75]}, "status": "review"}
+{"game": "1471", "index": 45, "issue": "duplicate_price", "value": {"key": [2, "Вопросы от РГО", 1000], "indices": [45, 58]}, "status": "review"}
+{"game": "1487", "index": 88, "issue": "duplicate_price", "value": {"key": [3, "Гневная тема", 300], "indices": [88, 89]}, "status": "review"}
+{"game": "1491", "index": 40, "issue": "duplicate_price", "value": {"key": [2, "Европа", 600], "indices": [40, 59]}, "status": "review"}
+{"game": "1515", "index": 80, "issue": "duplicate_price", "value": {"key": [3, "Дети в живописи", 1200], "indices": [80, 81]}, "status": "review"}
+{"game": "1516", "index": 45, "issue": "duplicate_price", "value": {"key": [2, "История в картинах", 1000], "indices": [45, 46]}, "status": "review"}
+{"game": "1519", "index": 4, "issue": "duplicate_price", "value": {"key": [1, "Профессии в песнях", 200], "indices": [4, 16]}, "status": "review"}
+{"game": "1521", "index": 2, "issue": "duplicate_price", "value": {"key": [1, "Правнуки", 300], "indices": [2, 3]}, "status": "review"}
+{"game": "1521", "index": 57, "issue": "duplicate_price", "value": {"key": [2, "Грузия", 800], "indices": [57, 58]}, "status": "review"}
+{"game": "1527", "index": 69, "issue": "duplicate_price", "value": {"key": [3, "Десятилетия XX века", 600], "indices": [69, 75]}, "status": "review"}
+{"game": "1530", "index": 15, "issue": "duplicate_price", "value": {"key": [1, "Кто во что одет", 500], "indices": [15, 16]}, "status": "review"}
+{"game": "1530", "index": 45, "issue": "duplicate_price", "value": {"key": [2, "Вопросы от советника президента РГО", 200], "indices": [45, 46]}, "status": "review"}
+{"game": "1532", "index": 46, "issue": "duplicate_price", "value": {"key": [2, "Рояли", 600], "indices": [46, 47]}, "status": "review"}
+{"game": "1532", "index": 65, "issue": "duplicate_price", "value": {"key": [3, "Зимний спорт", 900], "indices": [65, 68]}, "status": "review"}
+{"game": "1532", "index": 76, "issue": "duplicate_price", "value": {"key": [3, "Музеи мира", 600], "indices": [76, 77]}, "status": "review"}
+{"game": "1534", "index": 55, "issue": "duplicate_price", "value": {"key": [2, "Эврика!", 200], "indices": [55, 56]}, "status": "review"}
+{"game": "1552", "index": 33, "issue": "duplicate_price", "value": {"key": [2, "Собаки на картинах", 400], "indices": [33, 56]}, "status": "review"}
+{"game": "1552", "index": 76, "issue": "duplicate_price", "value": {"key": [3, "Космос", 1200], "indices": [76, 79]}, "status": "review"}
+{"game": "1554", "index": 31, "issue": "duplicate_price", "value": {"key": [2, "Вопросы от гитариста Артёма Дервоеда", 1000], "indices": [31, 56]}, "status": "review"}
+{"game": "1567", "index": 67, "issue": "duplicate_price", "value": {"key": [3, "Театр", 1200], "indices": [67, 84]}, "status": "review"}
+{"game": "1581", "index": 39, "issue": "duplicate_price", "value": {"key": [2, "Вопросы от сотрудника музея Востока", 800], "indices": [39, 49]}, "status": "review"}
+{"game": "1594", "index": 69, "issue": "duplicate_price", "value": {"key": [3, "К оружию!", 1200], "indices": [69, 70]}, "status": "review"}
+{"game": "1599", "index": 1, "issue": "duplicate_price", "value": {"key": [1, "Город в истории", 300], "indices": [1, 4]}, "status": "review"}
+{"game": "1611", "index": 74, "issue": "duplicate_price", "value": {"key": [3, "Здания и сооружения", 1500], "indices": [74, 75]}, "status": "review"}
+{"game": "1615", "index": 38, "issue": "duplicate_price", "value": {"key": [2, "Два поэта", 600], "indices": [38, 40]}, "status": "review"}
+{"game": "1634", "index": 71, "issue": "duplicate_price", "value": {"key": [3, "Чей глаз?", 600], "indices": [71, 72]}, "status": "review"}
+{"game": "1644", "index": 31, "issue": "duplicate_price", "value": {"key": [2, "Пещеры", 400], "indices": [31, 35]}, "status": "review"}
+{"game": "1663", "index": 12, "issue": "duplicate_price", "value": {"key": [1, "Энди Уорхол", 200], "indices": [12, 22]}, "status": "review"}
+{"game": "1664", "index": 29, "issue": "duplicate_price", "value": {"key": [2, "Вопросы от театра «Школа современной пьесы»", 600], "indices": [29, 34]}, "status": "review"}
+{"game": "1664", "index": 29, "issue": "too_many", "value": {"key": [2, "Вопросы от театра «Школа современной пьесы»"], "indices": [29, 34, 42, 50, 51, 52]}, "status": "review"}
+{"game": "1670", "index": 71, "issue": "duplicate_price", "value": {"key": [3, "Лучшие на Мундиале", 1500], "indices": [71, 76]}, "status": "review"}
+{"game": "1677", "index": 5, "issue": "duplicate_price", "value": {"key": [1, "Суд да дело", 200], "indices": [5, 23]}, "status": "review"}
+{"game": "1693", "index": 60, "issue": "duplicate_price", "value": {"key": [3, "Городской транспорт", 1200], "indices": [60, 79]}, "status": "review"}
+{"game": "1699", "index": 3, "issue": "duplicate_price", "value": {"key": [1, "Северная тема", 300], "indices": [3, 10]}, "status": "review"}
+{"game": "1701", "index": 48, "issue": "duplicate_price", "value": {"key": [2, "Гербы учёных", 1000], "indices": [48, 54]}, "status": "review"}
+{"game": "1702", "index": 61, "issue": "duplicate_price", "value": {"key": [3, "Газеты и журналы", 1200], "indices": [61, 64]}, "status": "review"}
+{"game": "1703", "index": 9, "issue": "duplicate_price", "value": {"key": [1, "Дело — труба", 100], "indices": [9, 27]}, "status": "review"}
+{"game": "1707", "index": 2, "issue": "duplicate_price", "value": {"key": [1, "…кара…", 300], "indices": [2, 18]}, "status": "review"}
+{"game": "1725", "index": 69, "issue": "duplicate_price", "value": {"key": [3, "Вечный город", 600], "indices": [69, 78]}, "status": "review"}
+{"game": "1741", "index": 54, "issue": "duplicate_price", "value": {"key": [2, "Всё о звёздах", 200], "indices": [54, 56]}, "status": "review"}
+{"game": "1796", "index": 11, "issue": "duplicate_price", "value": {"key": [1, "Криминал", 200], "indices": [11, 21]}, "status": "review"}
+{"game": "1813", "index": 64, "issue": "duplicate_price", "value": {"key": [3, "Реки", 1500], "indices": [64, 80]}, "status": "review"}
+{"game": "1822", "index": 8, "issue": "duplicate_price", "value": {"key": [1, "Мореплаватели", 400], "indices": [8, 9]}, "status": "review"}
+{"game": "1822", "index": 29, "issue": "duplicate_price", "value": {"key": [2, "Актёры и роли", 400], "indices": [29, 32]}, "status": "review"}
+{"game": "1829", "index": 30, "issue": "duplicate_price", "value": {"key": [2, "Вопросы от Президентской библиотеки", 800], "indices": [30, 53]}, "status": "review"}
+{"game": "1868", "index": 60, "issue": "duplicate_price", "value": {"key": [3, "Музеи мира", 300], "indices": [60, 65]}, "status": "review"}
+{"game": "1872", "index": 64, "issue": "duplicate_price", "value": {"key": [3, "Мосты на фото", 1500], "indices": [64, 65]}, "status": "review"}
+{"game": "1873", "index": 22, "issue": "duplicate_price", "value": {"key": [1, "…нет…", 400], "indices": [22, 27]}, "status": "review"}
+{"game": "1876", "index": 29, "issue": "duplicate_price", "value": {"key": [2, "Имена", 600], "indices": [29, 30]}, "status": "review"}
+{"game": "1881", "index": 44, "issue": "duplicate_price", "value": {"key": [2, "История футбола", 800], "indices": [44, 50]}, "status": "review"}
