@@ -358,7 +358,48 @@ uv pip install --python .venv/bin/python --target .work/llama --no-deps llama-cp
 curl -fL https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf -o .work/qwen.part && mv .work/qwen.part .work/Qwen3-8B-Q4_K_M.gguf
 ```
 
-`SI_MODEL` задаёт другой путь к файлу GGUF с таким же шаблоном диалога Qwen3. Подготовка выполняется на CPU. При отсутствии модели остаются обычные эвристики. Расшифровка и исходные файлы остаются на компьютере. Модель получает текст, включая распознанное с экрана содержание вопроса. Фотографии и звук напрямую в эту модель не передаются.
+`SI_MODEL` задаёт другой путь к файлу GGUF с таким же шаблоном диалога Qwen3. По умолчанию модель работает на CPU. Если её нет и сервер не настроен, редактор использует эвристики. Модель получает только текст, включая распознанное с экрана содержание вопроса.
+
+### Ускорение через llama.cpp и SSH
+
+Включается переменной окружения `SI_LLAMA_PORT`. Разбор диалогов, гипотезы и подбор смысловых тем передают через туннель текст и схему JSON. Видео, звук и фотографии остаются на ноутбуке. При ручном повторном анализе на сервер попадёт текущий текст вопроса. Кеши локальной и серверной моделей разделены. При обрыве туннеля обработка возвращается к локальному GGUF, если он установлен, и повторяет подключение через минуту.
+
+На сервере в рабочей директории рядом с файлом `Qwen3-8B-Q4_K_M.gguf` один раз соберите llama.cpp. Пример для GTX 1080 Ti, CUDA Toolkit 12.4 и GCC 13:
+
+```bash
+git clone https://github.com/ggml-org/llama.cpp.git
+git -C llama.cpp checkout --detach fd36a77cf9f29abaabf0ab43dbd0667110077e15
+cmake -S llama.cpp -B llama.cpp/build -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=61 \
+  -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-13 \
+  -DCMAKE_CXX_COMPILER=/usr/bin/g++-13 -DCMAKE_C_COMPILER=/usr/bin/gcc-13 \
+  -DLLAMA_BUILD_TESTS=OFF -DLLAMA_OPENSSL=OFF
+cmake --build llama.cpp/build -j 8 --target llama-bench llama-server
+```
+
+Из корня проекта на сервере запустите службу пользователя, указав рабочую директорию с моделью и сборкой. Скрипт сверяет SHA-256 модели. Служба не включается автоматически при загрузке. После завершения сеанса пользователя её может потребоваться запустить снова.
+
+```bash
+gameshows/start_llama.sh /media/plus/Jeopardy
+systemctl --user status jeopardy-llama
+```
+
+На ноутбуке откройте туннель и оставьте терминал открытым. Подставьте имя пользователя и адрес сервера.
+
+```bash
+ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:18789:127.0.0.1:18789 -p 2304 user@server
+```
+
+В другом терминале на ноутбуке проверьте готовность сервера и запустите редактор.
+
+```bash
+curl -fsS http://127.0.0.1:18789/health
+SI_LLAMA_PORT=18789 uv run --locked --extra russian-asr python -m gameshows.editor
+```
+
+Для освобождения видеопамяти выполните на сервере `systemctl --user stop jeopardy-llama`. Для полностью локального запуска не задавайте `SI_LLAMA_PORT`.
+
+### Режимы разбора
 
 Переменная `SI_DIALOGUE` задаёт режим подготовки новых выпусков.
 
