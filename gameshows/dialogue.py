@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 from .dataset import WORK
+from . import llama_server
 from .orders import boundary, round_labels
 from .draft import align, clean, spoken, reading_end
 from .speech import identify, write
@@ -164,27 +165,48 @@ def engine(path, mtime):
     return Llama(model_path=path, n_ctx=4096, n_threads=4, n_batch=512, verbose=False)
 
 
-def infer(work, prompt, data, schema, refresh=False):
-    model = identify(model_path())
-    text = prompt + "\n" + json.dumps(data, ensure_ascii=False, sort_keys=True)
-    request = f"<|im_start|>user\n{text}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+@lru_cache(maxsize=1)
+def server(number):
+    return llama_server.Server(number)
+
+
+def cache_path(work, model, request, schema):
     key = hashlib.sha256(
-        json.dumps(
-            [model, request, schema.model_json_schema()], sort_keys=True
-        ).encode()
+        json.dumps([model, request, schema], sort_keys=True).encode()
     ).hexdigest()
     folder = work / "dialogue-cache"
     folder.mkdir(exist_ok=True)
-    path = folder / (key + ".json")
+    return folder / (key + ".json")
+
+
+def infer(work, prompt, data, schema, refresh=False):
+    text = prompt + "\n" + json.dumps(data, ensure_ascii=False, sort_keys=True)
+    request = f"<|im_start|>user\n{text}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    spec = schema.model_json_schema()
+    number = llama_server.port()
     with LOCK:
+        if number:
+            remote = cache_path(work, {"server": llama_server.ALIAS}, request, spec)
+            if not refresh and remote.is_file():
+                return schema.model_validate_json(remote.read_bytes())
+            try:
+                raw = server(number).complete(request, spec)
+                value = schema.model_validate_json(raw)
+            except (RuntimeError, ValueError) as exc:
+                if not model_path().is_file():
+                    raise
+                print(f"Переход на CPU: {str(exc).splitlines()[0]}", flush=True)
+            else:
+                write(remote, value.model_dump())
+                return value
+        model = identify(model_path())
+        path = cache_path(work, model, request, spec)
         if not refresh and path.is_file():
             return schema.model_validate_json(path.read_bytes())
         llm = engine(model["source"], model["mtime"])
         from llama_cpp import LlamaGrammar
 
-        grammar = LlamaGrammar.from_json_schema(
-            json.dumps(schema.model_json_schema()), verbose=False
-        )
+        grammar = LlamaGrammar.from_json_schema(json.dumps(spec), verbose=False)
         output = llm(
             request, grammar=grammar, max_tokens=320, temperature=0, stop=["<|im_end|>"]
         )
@@ -599,7 +621,7 @@ def prepare(work, mode=None):
     cases, words = inputs(work)
     write(work / "segments.json", cases)
     mode = mode or os.environ.get("SI_DIALOGUE", "B")
-    if mode == "A" or not model_path().is_file():
+    if mode == "A" or not (llama_server.port() or model_path().is_file()):
         write(
             work / "suggestions.json",
             dict(schedule=load(work / "schedule.json"), results={}),
@@ -623,7 +645,7 @@ def prepare(work, mode=None):
             print("Dialogue", case["index"], flush=True)
         except (ImportError, OSError, RuntimeError, ValueError) as exc:
             print("Dialogue:", exc, flush=True)
-            if not isinstance(exc, ValueError) or not model_path().exists():
+            if not isinstance(exc, ValueError):
                 break
     write(
         work / "suggestions.json",

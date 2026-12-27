@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from . import llama_server
 from .corpus import TOPICS, Episode, Subject, encode
 from .dataset import DATA, WORK
 from .dialogue import apply_suggestion, infer, model_path
@@ -99,7 +100,7 @@ def predict_video(work, row):
 
 def classify_video(work, *, with_dialogue=False):
     """Fill generated drafts only, before the editor creates a session."""
-    if not model_path().is_file():
+    if not (llama_server.port() or model_path().is_file()):
         print("Смысловые темы пропущены: локальная модель не найдена.", flush=True)
         return
     draft = work / "draft/questions.json"

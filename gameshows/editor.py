@@ -23,6 +23,7 @@ from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
+from . import llama_server
 from .corpus import TOPICS, Classification, Entry, Episode, media_name
 from .archive import recording_date
 from .dataset import DATA, WORK, inventory, inspect_rows
@@ -942,8 +943,8 @@ def dispatch(game, action, data):
     if action == "analyse":
         from .dialogue import analyse, segment, model_path
 
-        if not model_path().is_file():
-            raise ValueError("Локальная модель не найдена. Укажите SI_MODEL.")
+        if not (llama_server.port() or model_path().is_file()):
+            raise ValueError("Укажите SI_MODEL или SI_LLAMA_PORT.")
         work = VIDEO / game
         source_for(game)
         words = load(work / "v4_rnnt/words.json")
