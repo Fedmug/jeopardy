@@ -5,31 +5,48 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "beautifulsoup4>=4.14.3",
     "black>=26.3.1",
     "browser-cookie3>=0.20.1",
+    "deno>=2.9.6",
     "easyocr>=1.7.2",
     "google>=3.0.0",
     "google-genai>=2.10.0",
     "google-generativeai>=0.8.6",
     "imagehash>=4.3.2",
     "jupyter>=1.1.1",
-    "kagglehub>=1.0.2",
-    "marimo>=0.23.14",
+    "marimo>=0.25.2",
     "matplotlib>=3.10.9",
     "mypy>=1.20.2",
+    "numba>=0.61",
     "numpy>=2.4.4",
     "openai>=2.45.0",
     "openai-whisper>=20250625",
     "opencv-python>=4.13.0.92",
-    "paddle",
     "paddleocr>=2.10.0",
     "paddlepaddle>=3.3.1",
     "pandas>=3.0.3",
+    "pillow>=11",
+    "pydantic>=2.10",
     "pydantic-ai>=2.9.0",
+    "pyyaml>=6",
+    "rapidfuzz>=3.14",
+    "pymorphy3>=2.0.6",
+    "python-dotenv>=1.2.4",
+    "requests>=2.32",
+    "torch>=2.6",
+    "starlette>=1.0",
+    "uvicorn>=0.54",
     "yt-dlp>=2026.3.17",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
+]
+
+[project.optional-dependencies]
+russian-asr = [
+    "gigaam @ https://github.com/salute-developers/GigaAM/archive/323ca6982c2238f9a7dd728e769dce09e1bcb908.zip",
+    "torchaudio==2.11.0",
 ]
