@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Своя игра · Редактор</title>
+  <link rel="stylesheet" href="/style.css" />
+  <header>
+    <div class="brand"><b>СИ</b> Разметка</div>
+    <select id="year" aria-label="Год выпуска"></select>
+    <select id="game" aria-label="Выпуск"></select>
+    <span id="status" role="status"></span>
+    <button id="format" title="Проверить вопросы, ответы, комментарии и темы">Оформить выпуск</button>
+    <button id="export">Выгрузить</button
+    ><button id="publish">В датасет</button>
+  </header>
+  <div id="error" role="alert" hidden></div>
+  <section id="prepare" hidden>
+    <h2 id="jobTitle"></h2>
+    <p id="jobInfo"></p>
+    <button id="retryVideo" hidden>Повторить поиск видео</button>
+    <button class="primary" id="start">Подготовить выпуск</button>
+  </section>
+  <dialog id="changes">
+    <h2>Оформление выпуска</h2>
+    <p>Выберите правки. Статус проверки вопросов сохранится.</p>
+    <div id="suggestions"></div>
+    <div class="row"><button id="apply" class="primary">Применить выбранное</button>
+    <button id="cancel">Отмена</button></div>
+  </dialog>
+  <main hidden>
+    <aside>
+      <div class="between">
+        <strong>Вопросы</strong><span id="count"></span>
+      </div>
+      <progress id="progress"></progress>
+      <input
+        id="search"
+        type="search"
+        placeholder="Номер или текст"
+        aria-label="Поиск"
+      />
+      <select id="filter" aria-label="Фильтр">
+        <option value="all">Все вопросы</option>
+        <option value="todo">Не проверены</option>
+        <option value="risk">Риск ошибки распознавания</option>
+        <option value="empty">Без ответа</option>
+        <option value="unreliable">Недостоверные</option>
+        <option value="unclassified">Без смысловой темы</option>
+        <option value="media">С вложениями</option>
+        <option value="changed">С правками</option>
+      </select>
+      <nav id="list"></nav>
+      <button id="add">＋ Добавить вопрос</button>
+    </aside>
+    <div class="body">
+      <div class="toolbar between">
+        <div>
+          <small id="context"></small>
+          <h1 id="title"></h1>
+        </div>
+        <div class="row">
+          <button id="prev" title="Alt + ←">←</button
+          ><button id="next" title="Alt + →">→</button
+          ><button class="primary" id="done" title="Ctrl + Enter">
+            Проверено →
+          </button>
+        </div>
+      </div>
+      <div class="columns">
+        <div class="visual" id="visual">
+          <div id="screen">
+            <video controls preload="metadata" playsinline></video>
+            <div id="overlay" hidden><div id="rect"></div></div>
+          </div>
+          <div class="controls row">
+            <button id="play">▶ Вопрос</button><button id="back">−2 с</button
+            ><button id="forward">+2 с</button
+            ><button id="stepBack" title="Кадр назад">− кадр</button
+            ><button id="step" title="Кадр вперёд">+ кадр</button
+            ><select id="speed" aria-label="Скорость">
+              <option>0.75</option>
+              <option selected>1</option>
+              <option>1.25</option>
+              <option>1.5</option>
+              <option>2</option></select
+            ><output id="time"></output>
+          </div>
+          <div class="panel" id="tools">
+            <div class="tabs">
+              <button data-tab="voice" class="active">Озвучка</button
+              ><button data-tab="frame">Кадр</button
+              ><button data-tab="sound">Аудио</button>
+            </div>
+            <div id="cut">
+              <div class="row" id="readingCue" hidden>
+                <small id="cueInfo"></small>
+                <button id="listenCue">▶ Конец чтения</button>
+                <button id="useCue">Подставить конец</button>
+              </div>
+              <div class="row">
+                <label
+                  >Начало, с<input type="number" id="from" step=".01" /></label
+                ><button id="markFrom" title="Начало по текущему кадру">
+                  ↓ Начало</button
+                ><label
+                  >Конец, с<input type="number" id="to" step=".01" /></label
+                ><button id="markTo" title="Конец по текущему кадру">
+                  ↓ Конец
+                </button>
+              </div>
+              <div class="row">
+                <button id="preview">▶ Отрезок</button
+                ><select id="soundRole" aria-label="Куда добавить аудио" hidden>
+                  <option value="question">К вопросу</option>
+                  <option value="answer">К ответу</option></select
+                ><button id="record" class="accent">Обновить MP3</button>
+              </div>
+            </div>
+            <div id="shot" hidden>
+              <div class="row">
+                <select id="crop" aria-label="Область кадра">
+                  <option value="trim">Без полей</option>
+                  <option value="auto">Экран студии</option>
+                  <option value="full">Весь кадр</option>
+                  <option value="manual">Выделить мышью</option></select
+                ><button data-shot="question">＋ К вопросу</button
+                ><button data-shot="answer">＋ К ответу</button>
+              </div>
+              <small
+                >Поставьте видео на паузу. Для своей обрезки выделите область на
+                видео.</small
+              >
+            </div>
+          </div>
+          <details class="panel raw" id="raw">
+            <summary>Автораспознавание и диалог</summary>
+            <div id="auto"></div>
+          </details>
+        </div>
+        <section class="panel edit">
+          <div class="between">
+            <h2>Моя разметка</h2>
+            <button id="restore">Вернуть исходный</button>
+          </div>
+          <div class="meta">
+            <label
+              >Раунд<select id="round">
+                <option value="1">I</option>
+                <option value="2">II</option>
+                <option value="3">III</option>
+                <option value="final">Финал</option>
+              </select></label
+            >
+            <label
+              >Цена<input id="price" type="number" min="1" placeholder="—"
+            /></label>
+            <label
+              >Тип<select id="tag">
+                <option value="">Обычный</option>
+                <option value="final" hidden disabled>Финальный</option>
+                <option value="cat">Кот в мешке</option>
+                <option value="auction">Аукцион</option>
+                <option value="svoya_igra">Своя игра</option>
+              </select></label
+            >
+          </div>
+          <label>Тема в эфире<input id="topic" list="topics" /></label
+          ><datalist id="topics"></datalist>
+          <small id="recognition" hidden></small>
+          <label>Вопрос<textarea id="question" rows="5" placeholder="Можно оставить пустым, если вопрос задан картинкой или звуком"></textarea></label>
+          <div id="questionMedia" class="media"></div>
+          <div id="voicePlayer"></div>
+          <section class="classification">
+            <label class="reliability"><input id="reliable" type="checkbox" checked />Вопрос достоверен</label>
+            <h3>Смысловые темы</h3>
+            <small>Первая тема основная. Выберите подтему из списка или впишите свою.</small>
+            <div id="subjects"></div>
+            <select id="addSubject" aria-label="Добавить смысловую тему"></select>
+            <button id="saveSubjects" hidden>Записать темы и достоверность в датасет</button>
+          </section>
+          <section id="solution">
+          <label
+            >Правильный ответ<textarea id="answer" rows="2"></textarea>
+          </label>
+          <div id="answerMedia" class="media"></div>
+          <div class="between">
+            <h3>Ответы игроков</h3>
+            <button id="attempt">＋ Ответ</button>
+          </div>
+          <div id="players"></div>
+          <label>Комментарий к вопросу
+            <textarea id="comment" rows="2" placeholder="Пояснение ведущего (необязательно)"></textarea>
+          </label>
+          </section>
+          <small>Ctrl + K заключает выделенное название в «ёлочки».</small>
+          <details id="extra">
+            <summary id="extraTitle">Границы вопроса и порядок</summary>
+            <div class="row" id="bounds">
+              <label
+                >Начало, с<input
+                  type="number"
+                  id="startTime"
+                  step=".01" /></label
+              ><button id="setStart">↓</button
+              ><label
+                >Конец, с<input type="number" id="endTime" step=".01" /></label
+              ><button id="setEnd">↓</button>
+            </div>
+            <div class="row">
+              <button id="up">↑ Выше</button><button id="down">↓ Ниже</button
+              ><button class="danger" id="remove">Удалить вопрос</button>
+            </div>
+          </details>
+        </section>
+      </div>
+      <footer>
+        Ctrl + Enter · проверить и перейти дальше　 Alt + ← / → · сменить
+        вопрос　 Ctrl + S · сохранить
+      </footer>
+    </div>
+  </main>
+  <dialog id="photoViewer" aria-label="Просмотр изображения">
+    <img id="large" alt="Вложение" /><button id="close">Закрыть</button>
+  </dialog>
+  <script src="/app.js"></script>
+</html>

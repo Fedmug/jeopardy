@@ -1,0 +1,1060 @@
+"use strict";
+const $ = (id) => document.getElementById(id),
+  video = document.querySelector("video"),
+  main = document.querySelector("main");
+const el = (tag, text, cls) => {
+  const n = document.createElement(tag);
+  if (text != null) n.textContent = text;
+  if (cls) n.className = cls;
+  return n;
+};
+const btn = (label, fn) => {
+  const b = el("button", label);
+  b.onclick = fn;
+  return b;
+};
+let game,
+  session,
+  jobs = [],
+  pos = 0,
+  dirty = 0,
+  saved = 0,
+  saving = null,
+  timer,
+  until,
+  tab = "voice",
+  crop,
+  drag,
+  loading = false,
+  pending = false;
+const item = () => session.items[pos],
+  row = () => item().row;
+const time = (t) => new Date(Math.round(t * 1000)).toISOString().slice(14, 22);
+function notice(msg = "") {
+  $("error").hidden = !msg;
+  $("error").textContent = msg;
+}
+function status(msg) {
+  $("status").textContent = msg;
+}
+async function api(action, data = {}, g = game) {
+  const response = await fetch("/api/" + g + "/" + action, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Editor": "1" },
+    body: JSON.stringify(data),
+  });
+  if (!response.headers.get("content-type")?.includes("application/json"))
+    throw Error(`Сервер вернул неожиданный ответ (HTTP ${response.status}, ${action}). Проверьте журнал редактора.`);
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error || "Ошибка сохранения");
+  return result;
+}
+function fail(e) {
+  notice(e.message);
+  if (saved !== dirty) status("Не сохранено · Ctrl + S для повтора");
+}
+window.onunhandledrejection = (e) => fail(e.reason);
+function mark(reset = true) {
+  if (reset) item().checked = false;
+  dirty++;
+  status("Сохраняю…");
+  list();
+  checkButton();
+  clearTimeout(timer);
+  timer = setTimeout(() => save().catch(fail), 500);
+}
+async function save() {
+  clearTimeout(timer);
+  if (saving) return saving;
+  saving = (async () => {
+    while (saved !== dirty) {
+      const version = dirty;
+      const res = await api("save", {
+        revision: session.revision,
+        items: session.items,
+      });
+      session.revision = res.revision;
+      saved = version;
+      notice();
+      status("✓ Сохранено");
+    }
+  })();
+  try {
+    await saving;
+  } finally {
+    saving = null;
+  }
+}
+window.onbeforeunload = (e) => {
+  if (dirty !== saved || pending) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+};
+function checkButton() {
+  $("done").textContent = item().checked ? "Снять отметку" : "Проверено →";
+  $("prev").disabled = pos === 0;
+  $("next").disabled = pos === session.items.length - 1;
+  $("down").disabled = $("next").disabled;
+  $("up").disabled = $("prev").disabled;
+  $("remove").disabled = session.items.length === 1;
+}
+function recognitionWarnings(it) {
+  return session.evidence?.[it.origin - 1]?.warnings || [];
+}
+function list() {
+  const warnings = recognitionWarnings(item());
+  $("recognition").hidden = !warnings.length;
+  $("recognition").textContent = (item().checked ? "Проверено · " : "Проверить · ") + warnings.join(" · ");
+  const items = session.items,
+    count = items.filter((it) => it.checked).length;
+  $("count").textContent = count + " / " + items.length;
+  $("progress").max = items.length;
+  $("progress").value = count;
+  const filter = $("filter").value,
+    needle = $("search").value.trim().toLowerCase();
+  const nav = $("list");
+  nav.replaceChildren();
+  let last;
+  items.forEach((it, i) => {
+    const r = it.row,
+      ref = session.automatic[it.origin - 1];
+    if (
+      (filter === "todo" && it.checked) ||
+      (filter === "risk" && !recognitionWarnings(it).length) ||
+      (filter === "unreliable" && r.is_reliable !== false) ||
+      (filter === "unclassified" && r.topics?.length) ||
+      (filter === "empty" && r.answer.text) ||
+      (filter === "media" && !r.question.content && !r.answer.content) ||
+      (filter === "changed" && JSON.stringify(r) === JSON.stringify(ref))
+    )
+      return;
+    if (
+      needle &&
+      String(i + 1) !== needle &&
+      ![r.topic, r.question.text, r.answer.text, r.comment, ...(r.topics || []).flatMap(t => [t.topic, t.subtopic])]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle)
+    )
+      return;
+    if (last !== r.round) {
+      last = r.round;
+      nav.append(el("small", last === "final" ? "Финал" : "Раунд " + last));
+    }
+    const b = btn("", () => go(i));
+    const problems = recognitionWarnings(it);
+    b.classList.toggle("risk", !it.checked && problems.length > 0);
+    b.title = [r.topic, r.price || "—", ...problems].join(" · ");
+    b.append(
+      el("b", (it.checked ? "✓" : "") + (i + 1)),
+      el("span", r.topic || "Без темы"),
+    );
+    b.classList.toggle("current", i === pos);
+    b.classList.toggle("ok", it.checked);
+    nav.append(b);
+  });
+  if (!nav.children.length) nav.append(el("small", "Нет вопросов по фильтру"));
+}
+$("search").oninput = list;
+$("filter").onchange = list;
+function sourceLink(name, folder = "assets") {
+  return "/media/" + game + "/" + folder + "/" + encodeURIComponent(name);
+}
+function img(name, folder) {
+  const n = el("img");
+  n.src = sourceLink(name, folder) + "?v=" + session.revision;
+  n.alt = name;
+  n.onclick = () => {
+    $("large").alt = n.alt;
+    $("large").src = n.src;
+    $("photoViewer").showModal();
+  };
+  return n;
+}
+$("close").onclick = () => $("photoViewer").close();
+function audio(name, folder) {
+  const a = el("audio");
+  a.controls = true;
+  a.preload = "metadata";
+  a.src = sourceLink(name, folder);
+  a.onplay = () => {
+    video.pause();
+    document.querySelectorAll("audio").forEach((n) => {
+      if (n !== a) n.pause();
+    });
+  };
+  return a;
+}
+const analyses = new WeakMap();
+function dialoguePanel(box, source) {
+  const current = item(), result = analyses.get(current) || source || {};
+  const w = result.window, suggestion = result.suggestion;
+  const section = el("details");
+  section.open = true;
+  section.append(el("summary", "Разбор диалога"));
+  const initial = session.initial[current.origin - 1];
+  const manual = initial && current.voiceEnd !== initial.voiceEnd;
+  const normal = current.row.round !== "final" && !["cat", "auction"].includes(current.row.tag);
+  const end = normal && (manual ? current.voiceEnd : source?.readingCue?.end);
+  const confirmed = end > current.start && end < current.stop;
+  const from = confirmed ? end : w?.aligned && w.start === current.start && w.stop === current.stop
+    ? w.dialogue.start : current.voiceEnd;
+  section.append(btn("▶ Диалог", () => play(from < current.stop && from >= current.start ? from : current.start,
+    w?.selection && w.stop === current.stop && w.dialogue.stop > from ? w.dialogue.stop : current.stop)));
+  for (const mode of ["B", "C"]) {
+    const button = btn(mode === "B" ? "Разобрать заново" : "Сначала решить", async () => {
+      const input = {start: current.start, stop: current.stop, row: current.row, mode};
+      if (confirmed) input.voice = [Math.max(current.start, current.voiceStart), end];
+      const before = JSON.stringify(input);
+      button.disabled = true;
+      const label = button.textContent;
+      button.textContent = "Анализ…";
+      try {
+        const output = await api("analyse", input);
+        if (before !== JSON.stringify({...input,start:current.start,stop:current.stop,row:current.row}))
+          throw Error("Вопрос изменён. Повторите анализ.");
+        analyses.set(current, output);
+        if (item() === current) auto();
+      } finally {
+        button.disabled = false;
+        button.textContent = label;
+      }
+    });
+    section.append(button);
+  }
+  if (w) {
+    const all = el("details");
+    all.append(el("summary", "Полный фрагмент"), el("p", [w.full, w.selection?.text].filter(Boolean).join(" ")));
+    section.append(all, el("p", w.dialogue.text));
+    if (w.selection) section.append(el("small", "Следующий выбор · " + w.selection.text));
+  }
+  if (suggestion) {
+    const s = suggestion;
+    if (s.hypotheses.length) section.append(el("small", "Гипотезы · " + s.hypotheses.join(", ")));
+    for (const warning of s.doubts) section.append(el("p", "⚠ " + warning));
+    for (const e of s.evidence)
+      section.append(btn("▶ " + time(e.start) + " · " + e.role + " · " + e.quote,
+        () => play(Math.max(current.start,e.start-.3),Math.min(current.stop,e.stop+1))));
+    for (const [label,key,value] of [
+      ["Ответ","answer",s.answer],["Комментарий","comment",s.comment],
+      ["Попытки","players_answers",s.players_answers.map(a => (a.correct ? "✓ " : "✗ ") + a.answer).join(" · ")]
+    ]) {
+      if (!value) continue;
+      section.append(el("p",label + " · " + value),btn("Взять · " + label, () => {
+        if (key === "players_answers") {
+          row().players_answers = structuredClone(s.players_answers);
+          syncAnswer();
+          players();
+        } else {
+          if (key === "answer") row().answer.text = value;
+          else row().comment = value;
+          $(key).value = value;
+        }
+        mark();
+      }));
+    }
+  }
+  box.append(section);
+}
+function auto() {
+  const r = session.automatic[item().origin - 1],
+    d = session.evidence[item().origin - 1],
+    box = $("auto");
+  box.replaceChildren();
+  dialoguePanel(box, d);
+  if (!r) {
+    box.append(el("p", "Вопрос добавлен вручную"));
+    return;
+  }
+  box.append(el("small", [r.topic, r.price].filter(Boolean).join(" · ")));
+  for (const [k, label] of [
+    ["question", "Вопрос"],
+    ["answer", "Ответ"],
+  ]) {
+    box.append(el("p", label + " · " + (r[k].text || "Не распознан")));
+    for (const name of r[k].content || [])
+      box.append(
+        name.endsWith(".mp3")
+          ? audio(name, "automatic")
+          : img(name, "automatic"),
+      );
+  }
+  for (const a of r.players_answers || [])
+    box.append(el("p", (a.correct ? "✓ " : "✗ ") + a.answer));
+  if (d.hints.length)
+    box.append(el("small", "Словарь · " + d.hints.join(", ")));
+  const details = el("details");
+  details.open = true;
+  details.append(
+    el("summary", "Речь и диалог"),
+    el("p", d.reading),
+    el("p", d.dialogue),
+  );
+  box.append(details);
+  for (const [method, text] of Object.entries(d.alternatives || {})) {
+    const alt = el("details");
+    alt.append(
+      el("summary", method),
+      el("p", text),
+      btn("Взять текст вопроса", () => {
+        row().question.text = text;
+        $("question").value = text;
+        mark();
+      }),
+    );
+    box.append(alt);
+  }
+}
+// Track only text copied in this tab. Never overwrite a manually edited answer.
+const copiedAnswers = new WeakMap();
+function syncAnswer() {
+  const r = row();
+  const current = r.answer.text || "";
+  if (current.trim() && copiedAnswers.get(r) !== current) return;
+  const winners = new Set((r.players_answers || [])
+    .filter(a => a.correct && /[\p{L}\p{N}]/u.test(a.answer))
+    .map(a => a.answer.trim()));
+  const answer = winners.size === 1 ? [...winners][0] : "";
+  r.answer.text = $("answer").value = answer;
+  copiedAnswers.set(r, answer);
+}
+function players() {
+  const box = $("players");
+  box.replaceChildren();
+  const arr = row().players_answers || [];
+  arr.forEach((a, i) => {
+    const group = el("div"),
+      input = el("input"),
+      sel = el("select");
+    input.placeholder = "Ответ игрока";
+    input.value = a.answer;
+    input.oninput = () => {
+      a.answer = input.value;
+      syncAnswer();
+      mark();
+    };
+    sel.add(new Option("Верно", "yes"));
+    sel.add(new Option("Неверно", "no"));
+    sel.className = sel.value = a.correct ? "yes" : "no";
+    sel.onchange = () => {
+      sel.className = sel.value;
+      a.correct = sel.value === "yes";
+      syncAnswer();
+      mark();
+    };
+    group.append(input, sel);
+    if (i)
+      group.append(
+        btn("↑", () => {
+          [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]];
+          players();
+          mark();
+        }),
+      );
+    group.append(
+      btn("×", () => {
+        arr.splice(i, 1);
+        if (!arr.length) delete row().players_answers;
+        syncAnswer();
+        players();
+        mark();
+      }),
+    );
+    box.append(group);
+  });
+}
+$("attempt").onclick = () => {
+  const attempts = (row().players_answers ??= []);
+  attempts.push({ answer: "", correct: attempts.length === 0 });
+  players();
+  mark();
+  $("players").lastChild.firstChild.focus();
+};
+function subjectOptions() {
+  return Object.keys(session.taxonomy).map(name => new Option(name, name));
+}
+function subjects() {
+  const record = row();
+  $("reliable").checked = record.is_reliable !== false;
+  $("saveSubjects").hidden = !session.inDataset;
+  $("addSubject").replaceChildren(new Option("＋ Добавить область знаний", ""), ...subjectOptions());
+  const box = $("subjects");
+  box.replaceChildren();
+  const entries = record.topics || [];
+  entries.forEach((entry, index) => {
+    const line = el("div", null, "subject");
+    const domain = el("select");
+    domain.setAttribute("aria-label", index ? "Дополнительная тема" : "Основная тема");
+    domain.replaceChildren(...subjectOptions());
+    domain.value = entry.topic;
+    domain.onchange = () => {
+      entry.topic = domain.value;
+      delete entry.subtopic;
+      subjects();
+      mark(false);
+    };
+    const options = el("datalist");
+    options.id = "subtopics-" + index;
+    const names = new Set(session.taxonomy[entry.topic]);
+    for (const it of session.items)
+      for (const other of it.row.topics || [])
+        if (other.topic === entry.topic && other.subtopic) names.add(other.subtopic);
+    options.replaceChildren(...Array.from(names, name => new Option(name, name)));
+    const sub = el("input");
+    sub.placeholder = "Подтема (необязательно)";
+    sub.setAttribute("aria-label", "Подтема " + (index + 1));
+    sub.setAttribute("list", options.id);
+    sub.value = entry.subtopic || "";
+    sub.oninput = () => {
+      if (sub.value.trim()) entry.subtopic = sub.value.trim();
+      else delete entry.subtopic;
+      mark(false);
+    };
+    const up = btn("↑", () => {
+      [entries[index - 1], entries[index]] = [entry, entries[index - 1]];
+      subjects();
+      mark(false);
+    });
+    up.disabled = !index;
+    up.title = "Переместить тему выше";
+    const remove = btn("×", () => {
+      entries.splice(index, 1);
+      if (!entries.length) delete record.topics;
+      subjects();
+      mark(false);
+    });
+    remove.title = "Убрать тему";
+    line.append(domain, sub, options, up, remove);
+    box.append(line);
+  });
+}
+$("addSubject").onchange = () => {
+  const topic = $("addSubject").value;
+  if (!topic) return;
+  (row().topics ??= []).push({topic});
+  subjects();
+  mark(false);
+  $("subjects").lastChild.querySelector("input").focus();
+};
+$("reliable").onchange = () => {
+  row().is_reliable = $("reliable").checked;
+  mark(false);
+};
+$("saveSubjects").onclick = async () => {
+  if (pending || loading || !confirm("Обновить только смысловые темы и достоверность вопроса № " +
+      (pos + 1) + " в dataset_ru/" + game + "?")) return;
+  pending = true;
+  try {
+    await save();
+    const result = await api("classify", {revision: session.revision, index: pos + 1, datasetVersion: session.datasetVersion});
+    session.datasetVersion = result.datasetVersion;
+    notice();
+    status("✓ Разметка записана в датасет");
+  } catch (e) { fail(e); }
+  finally { pending = false; }
+};
+function media() {
+  const q = row().question,
+    voice = $("voicePlayer");
+  voice.replaceChildren();
+  if (q.voice) {
+    const div = el("div", null, "file");
+    div.append(
+      el("small", "Чтение"),
+      audio(q.voice),
+      btn("×", () => {
+        delete q.voice;
+        media();
+        mark();
+      }),
+    );
+    voice.append(div);
+  }
+  for (const k of ["question", "answer"]) {
+    const box = $(k + "Media"),
+      target = k === "question" ? "answer" : "question",
+      part = row()[k];
+    box.replaceChildren();
+    (part.content || []).forEach((name, i) => {
+      const div = el("div", null, "file");
+      const remove = () => {
+        part.content.splice(i, 1);
+        if (!part.content.length) delete part.content;
+        media();
+        mark();
+      };
+      div.append(name.endsWith(".mp3") ? audio(name) : img(name));
+      div.append(
+        btn(target === "answer" ? "К ответу" : "К вопросу", () => {
+          (row()[target].content ??= []).push(name);
+          remove();
+        }),
+      );
+      if (i)
+        div.append(
+          btn("↑", () => {
+            const a = part.content;
+            [a[i - 1], a[i]] = [a[i], a[i - 1]];
+            media();
+            mark();
+          }),
+        );
+      div.append(btn("×", remove));
+      box.append(div);
+    });
+  }
+}
+function datasetOnly() { return session?.layout === "dataset"; }
+function displayType() {
+  const final = row().round === "final";
+  $("tag").disabled = final;
+  $("tag").value = final ? "final" : row().tag || "";
+}
+function heading() {
+  $("context").textContent =
+    (row().round === "final" ? "Финал" : "Раунд " + row().round) +
+    " · " +
+    (datasetOnly() ? "Из датасета · без таймкодов" : time(item().start) + " — " + time(item().stop));
+  $("title").textContent =
+    "№ " +
+    (pos + 1) +
+    " · " +
+    (row().topic || "Без темы") +
+    (row().price ? " за " + row().price : "");
+}
+function go(i) {
+  if (loading || pending || i < 0 || i >= session.items.length) return;
+  pos = i;
+  localStorage.setItem("si-pos-" + game, i);
+  until = null;
+  video.pause();
+  if (video.readyState && !datasetOnly()) video.currentTime = item().start;
+  $("raw").open = false;
+  $("raw").hidden = datasetOnly();
+  $("extra").open = false;
+  $("restore").disabled = !item().origin;
+  for (const k of ["topic", "comment", "price", "tag", "round"])
+    $(k).value = row()[k] ?? "";
+  for (const k of ["question", "answer"]) $(k).value = row()[k].text || "";
+  $("startTime").value = item().start;
+  $("endTime").value = item().stop;
+  $("topics").replaceChildren(
+    ...Array.from(
+      new Set(session.items.map((t) => t.row.topic).filter(Boolean)),
+      (s) => new Option(s, s),
+    ),
+  );
+  displayType();
+  heading();
+  subjects();
+  players();
+  media();
+  if (!datasetOnly()) auto();
+  checkButton();
+  list();
+  if (!datasetOnly()) selectTab("voice");
+  const b = document.querySelector("nav .current");
+  if (b) b.scrollIntoView({ block: "nearest" });
+  window.scrollTo(0, 0);
+}
+for (const k of ["topic", "comment", "price", "tag", "round", "question", "answer"]) {
+  $(k).oninput = () => {
+    const v = $(k).value;
+    if (k === "answer") copiedAnswers.delete(row());
+    if (k === "question" || k === "answer") row()[k].text = v;
+    else if (!v) delete row()[k];
+    else
+      row()[k] =
+        k === "price" || (k === "round" && v !== "final") ? Number(v) : v;
+    if (k === "round") {
+      if (v === "final") delete row().tag;
+      displayType();
+    }
+    heading();
+    mark();
+  };
+}
+for (const [key, id] of [
+  ["start", "startTime"],
+  ["stop", "endTime"],
+]) {
+  $(id).onchange = () => {
+    item()[key] = Number($(id).value);
+    mark();
+    heading();
+  };
+  $(key === "start" ? "setStart" : "setEnd").onclick = () => {
+    $(id).value = video.currentTime.toFixed(2);
+    $(id).onchange();
+  };
+}
+$("prev").onclick = () => go(pos - 1);
+$("next").onclick = () => go(pos + 1);
+$("done").onclick = async () => {
+  if (loading || pending) return;
+  const current = item(),
+    idx = pos,
+    check = !current.checked;
+  if (check && !current.row.answer.text?.trim()) syncAnswer();
+  current.checked = check;
+  mark(false);
+  pending = true;
+  try {
+    await save();
+  } catch (e) {
+    current.checked = false;
+    mark(false);
+    clearTimeout(timer);
+    fail(e);
+    return;
+  } finally {
+    pending = false;
+  }
+  if (check && current.checked) {
+    let next = session.items.findIndex((it, i) => i > idx && !it.checked);
+    if (next < 0) next = session.items.findIndex((it) => !it.checked);
+    if (next >= 0) go(next);
+    else status("Всё проверено · можно выгружать");
+  }
+};
+function reorder(i) {
+  session.items.forEach((x, j) => (x.row.index = j + 1));
+  mark(false);
+  go(i);
+}
+$("add").onclick = () => {
+  if (pending) return;
+  const start = datasetOnly() ? null : Number(video.currentTime.toFixed(2));
+  if (!datasetOnly() && start >= session.duration) return;
+  session.items.splice(pos + 1, 0, {
+    origin: null,
+    checked: false,
+    start,
+    stop: datasetOnly() ? null : Math.min(session.duration, start + 25),
+    voiceStart: start,
+    voiceEnd: datasetOnly() ? null : Math.min(session.duration, start + 10),
+    row: {
+      round: row().round,
+      topic: row().topic || "",
+      air_date: session.day,
+      question: {},
+      answer: {},
+    },
+  });
+  reorder(pos + 1);
+  $("question").focus();
+};
+$("remove").onclick = () => {
+  if (
+    !pending &&
+    confirm(
+      "Убрать вопрос из рабочей версии? Исходное распознавание сохранится.",
+    )
+  ) {
+    session.items.splice(pos, 1);
+    reorder(Math.min(pos, session.items.length - 1));
+  }
+};
+for (const [id, step] of [
+  ["up", -1],
+  ["down", 1],
+])
+  $(id).onclick = () => {
+    if (pending) return;
+    const arr = session.items;
+    [arr[pos], arr[pos + step]] = [arr[pos + step], arr[pos]];
+    reorder(pos + step);
+  };
+$("restore").onclick = () => {
+  if (
+    item().origin &&
+    confirm("Вернуть исходную разметку и вложения этого вопроса?")
+  ) {
+    session.items[pos] = structuredClone(session.initial[item().origin - 1]);
+    mark();
+    go(pos);
+  }
+};
+function selectTab(name) {
+  tab = name;
+  document
+    .querySelectorAll("[data-tab]")
+    .forEach((n) => n.classList.toggle("active", n.dataset.tab === name));
+  $("shot").hidden = name !== "frame";
+  $("cut").hidden = name === "frame";
+  $("record").textContent =
+    name === "voice" ? "Обновить MP3" : "Добавить аудио";
+  $("soundRole").hidden = name !== "sound";
+  const cue = session.evidence[item().origin - 1]?.readingCue;
+  const available = name === "voice" && cue && cue.end > item().voiceStart &&
+    cue.end > item().start && cue.end < item().stop && !["cat", "auction"].includes(row().tag)
+    && row().round !== "final";
+  $("readingCue").hidden = !available;
+  if (available) {
+    $("cueInfo").textContent = "Пауза " + cue.pause.toFixed(2) + " с" +
+      (cue.click != null ? " · возможный щелчок" : "") + " · конец " + cue.end.toFixed(2) + " с";
+    $("listenCue").onclick = () => play(Math.max(item().start, cue.end - 2.5), cue.end);
+    $("useCue").onclick = () => { $("to").value = cue.end.toFixed(2); };
+  }
+  if (name === "voice") {
+    $("from").value = item().voiceStart.toFixed(2);
+    $("to").value = item().voiceEnd.toFixed(2);
+  }
+  if (name === "sound") {
+    $("from").value = video.currentTime.toFixed(2);
+    $("to").value = Math.min(session.duration, video.currentTime + 5).toFixed(
+      2,
+    );
+  }
+  if (name === "frame") video.pause();
+  drawCrop();
+}
+document
+  .querySelectorAll("[data-tab]")
+  .forEach((n) => (n.onclick = () => selectTab(n.dataset.tab)));
+$("markFrom").onclick = () => ($("from").value = video.currentTime.toFixed(2));
+$("markTo").onclick = () => ($("to").value = video.currentTime.toFixed(2));
+video.onloadedmetadata = () => {
+  if (session && !datasetOnly()) video.currentTime = item().start;
+  video.playbackRate = Number($("speed").value);
+};
+video.onerror = () =>
+  notice(
+    "Браузер не открыл видео. Проверьте поддержку H.264 и AAC и доступ к записи.",
+  );
+video.onplay = () => {
+  document.querySelectorAll("audio").forEach((a) => a.pause());
+  monitor();
+};
+function monitor() {
+  if (video.paused) return;
+  if (until !== null && video.currentTime >= until) {
+    video.pause();
+    until = null;
+    return;
+  }
+  requestAnimationFrame(monitor);
+}
+video.ontimeupdate = () => ($("time").textContent = time(video.currentTime));
+$("speed").onchange = () => (video.playbackRate = Number($("speed").value));
+function play(start, end) {
+  if (end <= start) throw Error("Конец должен быть позже начала");
+  until = end;
+  video.currentTime = start;
+  return video.play();
+}
+$("play").onclick = () => play(item().start, item().stop);
+$("preview").onclick = () =>
+  play(Number($("from").value), Number($("to").value));
+for (const [id, d] of [
+  ["back", -2],
+  ["forward", 2],
+  ["stepBack", -0.04],
+  ["step", 0.04],
+]) {
+  $(id).onclick = () => {
+    video.pause();
+    until = null;
+    video.currentTime = Math.max(0, video.currentTime + d);
+  };
+}
+function drawCrop() {
+  const mode = $("crop").value;
+  $("overlay").hidden = tab !== "frame" || mode === "full";
+  $("overlay").style.pointerEvents = mode === "manual" ? "auto" : "none";
+  crop =
+    mode === "full"
+      ? [0, 0, 1, 1]
+      : mode === "manual"
+        ? [0.1, 0.1, 0.8, 0.8]
+        : session.layout === "ntv22"
+          ? [172 / 1280, 90 / 720, 939 / 1280, 531 / 720]
+          : [70 / 1280, 46 / 720, 1140 / 1280, 628 / 720];
+  showRect();
+}
+function showRect() {
+  ["left", "top", "width", "height"].forEach(
+    (k, i) => ($("rect").style[k] = crop[i] * 100 + "%"),
+  );
+}
+$("crop").onchange = drawCrop;
+function point(e) {
+  const r = $("overlay").getBoundingClientRect();
+  return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height].map(
+    (n) => Math.max(0, Math.min(1, n)),
+  );
+}
+$("overlay").onpointerdown = (e) => {
+  video.pause();
+  drag = point(e);
+  $("overlay").setPointerCapture(e.pointerId);
+};
+$("overlay").onpointermove = (e) => {
+  if (!drag) return;
+  const [x, y] = point(e),
+    [a, b] = drag;
+  crop = [Math.min(a, x), Math.min(b, y), Math.abs(a - x), Math.abs(b - y)];
+  showRect();
+};
+$("overlay").onpointerup = $("overlay").onpointercancel = () => (drag = null);
+async function capture(kind, side) {
+  if (pending) return;
+  video.pause();
+  const target = item(),
+    start = kind === "frame" ? video.currentTime : Number($("from").value),
+    end = Number($("to").value);
+  pending = true;
+  status("Извлекаю фрагмент…");
+  try {
+    const { name } = await api("capture", { kind, start, end, crop, trim: $("crop").value === "trim" });
+    if (kind === "voice") {
+      target.voiceStart = start;
+      target.voiceEnd = end;
+      target.row.question.voice = name;
+    } else (target.row[side].content ??= []).push(name);
+    media();
+    if (kind === "voice") auto();
+    mark();
+    await save();
+  } catch (e) {
+    status("Фрагмент не добавлен");
+    fail(e);
+  } finally {
+    pending = false;
+  }
+}
+$("record").onclick = () => capture(tab, $("soundRole").value);
+document
+  .querySelectorAll("[data-shot]")
+  .forEach((b) => (b.onclick = () => capture("frame", b.dataset.shot)));
+async function finish(publish) {
+  if (pending || !session) return;
+  const first = session.items.findIndex((it) => !it.checked);
+  if (first >= 0) {
+    go(first);
+    notice("Проверьте все вопросы. Открыт первый непроверенный.");
+    return;
+  }
+  const prompt = session.inDataset
+    ? "Обновить выпуск в dataset_ru/" + game + " вместе с вложениями? Предыдущая версия сохранится в резервной копии."
+    : "Записать проверенную игру в dataset_ru/" + game + "?";
+  if (publish && !confirm(prompt)) return;
+  pending = true;
+  main.inert = true;
+  try {
+    await save();
+    const data = await api("export", {
+      revision: session.revision, publish, datasetVersion: session.datasetVersion,
+    });
+    if (publish) {
+      session.datasetVersion = data.datasetVersion;
+      session.inDataset = true;
+      jobs.find(j => j.game === game).dataset = true;
+      $("saveSubjects").hidden = false;
+    }
+    alert("Сохранено в " + data.path +
+      (data.backup ? "\nПредыдущая версия в " + data.backup : "") +
+      (data.issues.length ? "\nЗамечания проверки\n" +
+        data.issues.map(x => "№ " + x.index + " · " + x.issue).join("\n") : ""));
+  } catch (e) { fail(e); }
+  finally {
+    pending = false;
+    main.inert = false;
+  }
+}
+$("export").onclick = () => finish(false);
+$("publish").onclick = () => finish(true);
+$("cancel").onclick = () => $("changes").close();
+$("format").onclick = async () => {
+  if (!session || loading || pending) return;
+  pending = true;
+  video.pause();
+  const version = dirty;
+  try {
+    const { rows } = await api("format", { items: session.items });
+    if (version !== dirty) throw Error("Текст изменился, повторите проверку");
+    const box = $("suggestions"), edits = [];
+    box.replaceChildren();
+    rows.forEach((r, i) => {
+      const original = session.items[i].row;
+      function offer(label, target, key, value) {
+        if (target[key] === value) return;
+        const line = el("label"), check = el("input");
+        check.type = "checkbox";
+        check.checked = true;
+        line.append(check, el("strong", "№ " + (i + 1) + " · " + label),
+          el("del", target[key]), el("ins", value));
+        box.append(line);
+        edits.push(() => { if (check.checked) target[key] = value; });
+      }
+      offer("Тема", original, "topic", r.topic);
+      offer("Вопрос", original.question, "text", r.question.text);
+      offer("Ответ", original.answer, "text", r.answer.text);
+      offer("Комментарий", original, "comment", r.comment);
+      r.players_answers?.forEach((a, j) =>
+        offer("Ответ игрока", original.players_answers[j], "answer", a.answer));
+    });
+    if (!edits.length) return notice("Оформление проверено, изменений нет");
+    $("apply").onclick = () => {
+      $("changes").close();
+      edits.forEach(apply => apply());
+      mark(false);
+      go(pos);
+    };
+    $("changes").showModal();
+  } catch (error) {
+    fail(error);
+  } finally {
+    pending = false;
+  }
+};
+document.onkeydown = (e) => {
+  if (!session || main.hidden || loading || pending || $("changes").open || $("photoViewer").open) return;
+  if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") {
+    const field = e.target;
+    if (!field.matches("textarea, #topic, #players input")) return;
+    e.preventDefault();
+    const { selectionStart: a, selectionEnd: b } = field;
+    field.setRangeText("«" + field.value.slice(a, b) + "»", a, b, "end");
+    if (a === b) field.setSelectionRange(a + 1, a + 1);
+    field.dispatchEvent(new Event("input"));
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+    e.preventDefault();
+    $("done").click();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") {
+    e.preventDefault();
+    save().catch(fail);
+  }
+  if (e.altKey && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+    e.preventDefault();
+    go(pos + (e.key === "ArrowLeft" ? -1 : 1));
+  }
+};
+function chooseYear(year, selected) {
+  $("year").value = year;
+  const group = jobs.filter(j => j.day.slice(0,4) === year)
+    .sort((a,b) => a.day.localeCompare(b.day) || Number(a.game)-Number(b.game));
+  $("game").replaceChildren(...group.map(j => new Option(
+    "№ " + j.game + " · " + j.day.split("-").reverse().join(".") + " · " +
+      (j.dataset ? "текст" : j.lookup || {new:"видео", busy:"обработка", failed:"ошибка", ready:"разметка", missing:"поиск видео"}[j.status]), j.game)));
+  const target = group.find(j => j.game === selected) ||
+    group.find(j => j.status === "ready") || group.find(j => j.status !== "missing") || group[0];
+  $("game").value = target.game;
+  return target.game;
+}
+async function catalog() {
+  jobs = await api("games", {}, "0");
+  const years = [...new Set(jobs.map(j => j.day.slice(0,4)))].sort().reverse();
+  $("year").replaceChildren(...years.map(y => new Option(y,y)));
+  if (game) chooseYear(jobs.find(j=>j.game===game).day.slice(0,4),game);
+}
+$("year").onchange = () => openGame(chooseYear($("year").value));
+let refresh;
+async function openGame(g) {
+  if (pending || loading) {
+    if (game) chooseYear(jobs.find(j=>j.game===game).day.slice(0,4),game);
+    return;
+  }
+  loading = true;
+  $("year").disabled = $("game").disabled = true;
+  try {
+    main.inert = true;
+    await save();
+    clearTimeout(refresh);
+    let job = jobs.find((j) => j.game === g);
+    video.pause();
+    notice();
+    status("Загрузка…");
+    if (["new", "missing", "failed"].includes(job.status)) {
+      status("Ищу видео…");
+      const found = await api("locate", {}, g);
+      job.lookup = {new:"видео", missing:"нет видео", ready:"разметка"}[found.status];
+      chooseYear(job.day.slice(0,4), g);
+      if (found.status === "new" && job.status === "failed")
+        found.info += " · Последняя ошибка обработки: " + job.info;
+      job = {...job, ...found};
+    }
+    const data = job.status === "ready" ? await api("open", {}, g) : null;
+    game = g;
+    session = data;
+    if (data) data.inDataset = !!data.datasetVersion;
+    localStorage.setItem("si-game", g);
+    $("game").value = g;
+    main.hidden = !data;
+    $("prepare").hidden = !!data;
+    $("publish").disabled = !data;
+    $("format").disabled = $("export").disabled = !data;
+    loading = false;
+    if (data) {
+      $("search").value = "";
+      $("filter").value = "all";
+      const noVideo = data.hasVideo === false;
+      $("visual").hidden = noVideo;
+      document.querySelector(".columns").classList.toggle("textOnly", noVideo);
+      $("tools").hidden = $("play").hidden = $("bounds").hidden = datasetOnly();
+      $("extraTitle").textContent = datasetOnly() ? "Порядок вопросов" : "Границы вопроса и порядок";
+      if (noVideo) { video.removeAttribute("src"); video.load(); }
+      else video.src = "/video/" + game;
+      go(
+        Math.min(
+          session.items.length - 1,
+          Number(localStorage.getItem("si-pos-" + g)) || 0,
+        ),
+      );
+      status("✓ Сохранено");
+    } else {
+      status("");
+      $("jobTitle").textContent = "Выпуск № " + g + " · " + job.day;
+      $("jobInfo").textContent =
+        job.info ||
+        "Локальная обработка видео, распознавание речи и сбор вложений. Это может занять продолжительное время. Можно продолжать редактировать другие выпуски.";
+      $("retryVideo").hidden = job.status !== "missing";
+      $("jobInfo").classList.toggle("missingVideo", job.status === "missing");
+      $("start").hidden = job.status === "missing";
+      $("start").disabled = job.status === "busy";
+      $("start").textContent =
+        job.status === "busy" ? "Идёт обработка…" : "Подготовить выпуск";
+      if (job.status === "busy")
+        refresh = setTimeout(async () => {
+          if (game === g) {
+            await catalog();
+            if (game === g) await openGame(g);
+          }
+        }, 8000);
+    }
+  } catch (e) {
+    if (game) chooseYear(jobs.find(j=>j.game===game).day.slice(0,4),game);
+    fail(e);
+  } finally {
+    main.inert = false;
+    loading = false;
+    $("year").disabled = $("game").disabled = false;
+  }
+}
+$("game").onchange = () => openGame($("game").value);
+$("retryVideo").onclick = () => openGame(game);
+$("start").onclick = async () => {
+  const g = game;
+  $("start").disabled = true;
+  try {
+    await api("prepare");
+    await catalog();
+    if (game === g) await openGame(g);
+  } catch (e) {
+    $("start").disabled = false;
+    $("retryVideo").hidden = false;
+    fail(e);
+  }
+};
+(async () => {
+  await catalog();
+  if (!jobs.length) throw Error("Нет записей. Сначала создайте индекс видео.");
+  const wanted =
+    new URLSearchParams(location.search).get("game") ||
+    localStorage.getItem("si-game");
+  const target = jobs.find(j => j.game === wanted) || jobs[0];
+  await openGame(chooseYear(target.day.slice(0,4),target.game));
+})().catch(fail);
