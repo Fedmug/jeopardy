@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -791,6 +792,11 @@ def player(game):
     if source.suffix.lower() == ".mp4":
         return source
     target = VIDEO / game / "player.mp4"
+    return remux(source, target)
+
+
+def remux(source, target):
+    """Use the same MP4 conversion for local and server playback."""
     if not target.exists():
         with LOCK:
             if not target.exists():
@@ -820,6 +826,41 @@ def player(game):
                 )
                 tmp.replace(target)
     return target
+
+
+def original_source(game):
+    # The preparation worker may not have written job.json yet.
+    task = TASKS.get(game)
+    if task and task.poll() is None and not (VIDEO / game / "job.json").exists():
+        return Path(recording(game)["source"])
+    return source_for(game)
+
+
+@lru_cache(maxsize=128)
+def recording_digest(path, size, mtime):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def video_info(game):
+    path = original_source(game)
+    stat = path.stat()
+    return dict(
+        sha256=recording_digest(path, stat.st_size, stat.st_mtime_ns),
+        size=stat.st_size,
+        suffix=path.suffix.lower(),
+        day=calendar()[game],
+    )
+
+
+def original(request):
+    if request.headers.get("x-editor") != "1":
+        return JSONResponse({}, status_code=403)
+    try:
+        game = str(request.path_params["game"])
+        return FileResponse(original_source(game))
+    except (ValueError, KeyError, OSError):
+        return JSONResponse({}, status_code=404)
 
 
 def prepare(game):
@@ -934,6 +975,8 @@ def dispatch(game, action, data):
         return games()
     if not game.isdecimal():
         raise ValueError("Нет выпуска")
+    if action == "video-info":
+        return video_info(game)
     if action == "locate":
         return locate(game)
     if action == "open":
@@ -1053,6 +1096,14 @@ async def api(request):
             request.path_params["action"],
             await request.json(),
         )
+        if (
+            request.path_params["action"] == "open"
+            and request.headers.get("x-local-playback") == "1"
+            and result.get("hasVideo", True)
+        ):
+            result["videoInfo"] = await run_in_threadpool(
+                video_info, request.path_params["game"]
+            )
         return JSONResponse(result)
     except ValidationError as exc:
         msg = exc.errors()[0]
@@ -1097,6 +1148,7 @@ app = Starlette(
     routes=[
         Route("/api/{game}/{action}", api, methods=["POST"]),
         Route("/video/{game:int}", video),
+        Route("/original/{game:int}", original),
         Route("/media/{game:int}/{folder}/{name}", media),
         Route("/", static),
         Route("/{name}", static),
