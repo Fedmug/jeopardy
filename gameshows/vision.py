@@ -108,6 +108,22 @@ def board(frame, *, compact=False):
     row = int(yellow.argmax())
     if yellow[row] > 0.32 and col[row].max() > 0.55 and (col > 0.5).sum() == 1:
         return dict(row=row, col=int(col[row].argmax()), kind="normal")
+    if compact:
+        # A promo can cover the top scanline. During a fade even the last
+        # visible frame may only have a pale highlight (2169, round one).
+        # Require a single warm price and a matching warm title in its row.
+        panels = np.stack([frame[y - 6 : y + 7] for y in CENTERS])
+        warmth = panels[:, :, :, 2].astype(np.int16) - panels[:, :, :, 0]
+        titles = warmth[:, :, 43:99].mean(axis=(1, 2))
+        prices = np.stack(
+            [warmth[:, :, x - 10 : x + 10].mean(axis=(1, 2)) for x in COLUMNS],
+            axis=1,
+        )
+        hits = np.argwhere(prices > 12)
+        if len(hits) == 1:
+            r, c = map(int, hits[0])
+            if titles[r] > 15 and np.count_nonzero(titles > 15) == 1:
+                return dict(row=r, col=c, kind="normal")
     if (amounts[:, :, 1] > 155).mean() > 0.78:
         cells = np.array(
             [

@@ -577,6 +577,32 @@ def test_price_and_country_in_recognized_question():
     assert text('1500". Уже в США', 300).startswith("1500")
 
 
+def test_compact_title_damage_from_promo_and_logo():
+    from .topics import match_title, reconcile
+
+    for slot, board, speech, screen, expected in [
+        (0, "З1гуры", "фигуры,", "", "Фигуры"),
+        (3, "Пишит€ письма", "пишите письма,", "ПИШИТf ПИСЬМ:", "Пишите письма"),
+        (5, "#ран..", "ран", ". ,РАН ", "...ран..."),
+    ]:
+        score, _, said, part = match_title(board, words(speech), slot)
+        assert reconcile(board, slot, score, said, part, screen) == expected
+
+
+def test_compact_board_faint_price_and_obscured_top_scanline():
+    from .vision import board
+
+    frame = np.full((180, 320, 3), (195, 192, 146), np.uint8)
+    for y, row in [(27, 0), (102, 3)]:
+        f = frame.copy()
+        f[y - 6 : y + 7, 30:100] = (149, 179, 181)
+        f[y - 6 : y + 7, 150:178] = (157, 182, 177)
+        assert board(f, compact=True) == dict(row=row, col=1, kind="normal")
+        assert board(f) is None
+        f[y - 6 : y + 7, 190:215] = (157, 182, 177)
+        assert board(f, compact=True) is None
+
+
 def test_compact_cyan_board_schedule():
     from .vision import schedule, selection
 

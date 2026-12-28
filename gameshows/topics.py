@@ -78,9 +78,25 @@ def intro_text(image, reader):
 def reconcile(label, slot, score, said, candidate, screen):
     corrected = cyrillic(label).strip(" |#~")
     corrected = corrected[:1].upper() + corrected[1:]
+    heard = said.strip('.,!?"«» ')
+    if (
+        re.fullmatch(r"[а-яёА-ЯЁ-]+", heard)
+        and key(screen) == key(label) == key(heard)
+        and re.search(r"[.…]{2,}$", label)
+        and re.match(r"^[.,… ]*[.…]", screen)
+    ):
+        # The logo can hide the leading ellipsis on the board.
+        return f"...{heard.lower()}..."
+    if (
+        score >= 0.65
+        and re.fullmatch(r"[а-яёА-ЯЁ ]+", heard)
+        and re.search(r"[а-яёА-ЯЁ][0-9€]", label)
+        and len(key(heard)) >= 6
+        and key(label)[-4:] == key(heard)[-4:]
+    ):
+        return heard[:1].upper() + heard[1:]
     if score < 0.72:
         return corrected
-    heard = said.strip('.,!?"«» ')
     if (
         key(screen) == key(said)
         and key(said)
