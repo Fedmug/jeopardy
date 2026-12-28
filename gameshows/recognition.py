@@ -23,6 +23,8 @@ def warnings(row, evidence):
     flags = evidence.get("flags", [])
     question = row["question"]
     text = question.get("text", "").strip()
+    if evidence.get("ocr") == "" and not question.get("content"):
+        reasons.append("Нет титра и вложений. Проверьте, были ли фото или музыка")
     if not text and not (question.get("content") or question.get("voice")):
         reasons.append("Нет текста и вложений вопроса")
     elif re.search(

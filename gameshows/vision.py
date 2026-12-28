@@ -628,6 +628,17 @@ def alternate_screen(frame):
     return min(edges) >= 12 and np.mean(edges) >= 32
 
 
+def compact_music_card(frame):
+    """A bright central note panel with two thin lines on its dark left margin."""
+    if frame[44:134, 117:206, 1].mean() < 100:
+        return False
+    for y in (67, 113):
+        profile = frame[y - 6 : y + 7, 40:112, 1].mean(axis=1)
+        if profile.max() - np.median(profile) < 45:
+            return False
+    return True
+
+
 def pictures(movies, event):
     """Candidate stills on the large screen, excluding titles, boards and studio shots."""
     if event.get("compact") and event["kind"] == "cat":
@@ -667,7 +678,17 @@ def pictures(movies, event):
         ]
         if event.get("compact"):
             # The right edge stays bright even for dark or blue-tinted photos.
+            if not event.get("caption") and sides[1] < 50:
+                # Confirm the blue surround before trying an inset border.
+                blue, _, red = frame[30:140, 295:300].mean(axis=(0, 1))
+                if blue - red < 25:
+                    continue
+                sides[1] = max(
+                    sides[1], cv2.absdiff(frame[19:163, 290], frame[19:163, 294]).mean()
+                )
             if sides[1] < 50 or min(edges + sides) < 12 or np.mean(edges + sides) < 34:
+                continue
+            if compact_music_card(frame):
                 continue
         elif (
             min(edges + sides) < (12 if adaptive else 18) or np.mean(edges + sides) < 45

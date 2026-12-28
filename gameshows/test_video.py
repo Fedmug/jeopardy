@@ -693,6 +693,42 @@ def test_nested_quotes(left, right):
     assert format_text('"Раз" и "два"') == "«Раз» и «два»"
 
 
+def test_compact_still_without_caption_excludes_music_card():
+    from .vision import pictures
+
+    movie = np.zeros((20, 180, 320, 3), np.uint8)
+    movie[4:16, 15:163, 25:291] = (90, 100, 35)
+    movie[4:16, 44:134, 117:206] = (180, 190, 155)
+    event = dict(kind="normal", compact=True, last=0, stop=len(movie))
+    assert not pictures(movie, event)
+    movie[4:16, :, 295:] = (60, 1, 0)
+    assert len(pictures(movie, event)) == 1
+    for y in (67, 113):
+        movie[4:16, y, 40:112, 1] = 215
+    assert not pictures(movie, event)
+
+
+def test_late_sponsored_photo_belongs_to_question(tmp_path, monkeypatch):
+    from . import draft
+
+    event = dict(first=0, last=2, stop=180, kind="normal", row=0, round=1, price=400)
+    data = words("Вопрос от спонсора программы. Вот вопрос: Этот снимок сделан где?")
+    for word in data[4:]:
+        word["start"] += 15
+        word["end"] += 15
+    (tmp_path / "stills").mkdir()
+    (tmp_path / "stills/112.jpg").write_bytes(b"photo")
+    monkeypatch.setattr(draft, "trim_picture", lambda path: None)
+    monkeypatch.setattr(draft, "clip", lambda *args: None)
+    produce(
+        None, tmp_path, 10, "2025-01-19", dict(rounds=[0], events=[event]),
+        {"0": ["Первые"]}, data, {"1": [112]},
+    )
+    row = json.loads((tmp_path / "draft/questions.json").read_bytes())[0]
+    assert row["question"]["text"].startswith("Этот снимок")
+    assert row["question"]["content"] and "content" not in row["answer"]
+
+
 def test_photo_camera_independent_of_full_board():
     from .vision import pictures
 

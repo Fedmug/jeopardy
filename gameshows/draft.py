@@ -130,6 +130,14 @@ def speech_window(e, words, target, voice=None):
         # No caption or reliable text match. Preserve a tentative opening utterance.
         cut = e["last"] / FPS - 0.45
         lo = next((k for k, w in enumerate(area) if w["end"] > cut), 0)
+        if e["kind"] == "normal" and not target:
+            # Sponsored clues may start well after the board disappears.
+            for k in range(lo + 1, len(area) - 1):
+                if clean(spoken(area[k - 1 : k + 1])) == "вот вопрос" and any(
+                    clean(w["text"]).startswith("спонсор") for w in area[:k]
+                ):
+                    lo = k + 1
+                    break
         if e["kind"] == "cat":
             for k, w in enumerate(area[:-1]):
                 if cut - 3 < w["start"] < cut + 14 and clean(w["text"]) == "экран":
@@ -710,9 +718,15 @@ def produce(
         choices = e["kind"] == "cat" and len(ticks) == 5
         for ordinal, tick in enumerate(ticks, 1):
             # An image accompanying a caption usually appears during the explanation.
+            reading = item.get("voice")
+            during_reading = (
+                not e.get("caption")
+                and reading
+                and reading["start"] <= tick / FPS <= reading["end"]
+            )
             later = (
                 bool(item["ocr"] and tick > e["caption"][1])
-                or tick > e["last"] + FPS * 11
+                or (tick > e["last"] + FPS * 11 and not during_reading)
             )
             role = (
                 "answer"
