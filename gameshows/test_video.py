@@ -531,6 +531,23 @@ def test_mixed_ocr_transliteration():
     )
 
 
+def test_compact_cat_photos_overlap_last_board_detection():
+    from .vision import pictures
+
+    slides = np.zeros((5, 180, 320, 3), np.uint8)
+    for i, color in enumerate(
+        [(20, 120, 210), (155, 70, 10), (100, 200, 40), (200, 200, 220)]
+    ):
+        slides[i, 15:163, 25:291] = color
+        y, x = 15 + i // 2 * 74, 25 + i % 2 * 133
+        slides[4, y : y + 74, x : x + 133] = color
+    movie = np.repeat(slides, [5, 5, 3, 5, 7], axis=0)
+    event = dict(first=0, last=12, stop=len(movie), kind="cat", compact=True)
+    assert pictures(movie, event) == [2, 7, 11, 15, 21]
+    movie[:10] = movie[:10][::-1].copy()
+    assert not pictures(movie, event)
+
+
 def test_choice_sequence_needs_matching_quadrants():
     from .vision import choice_sequence
 

@@ -565,6 +565,33 @@ def choice_sequence(movies, ticks):
     return []
 
 
+def compact_choices(movies, event):
+    # A numbered photo can look like another board selection (2169, Q4).
+    # Search from the first detection, accepting only a verified 2x2 match.
+    groups = []
+    for i in range(event["first"], min(len(movies), event["stop"]) - 1):
+        frame = movies[i]
+        if max(
+            cv2.absdiff(frame[19:163, x - 2], frame[19:163, x + 2]).mean()
+            for x in (292, 294)
+        ) < 50:
+            continue
+        # Some slides last just three frames at the sampling rate.
+        crop = frame[15:162, 25:290]
+        if cv2.absdiff(crop, movies[i + 1, 15:162, 25:290]).mean() > 5:
+            continue
+        if not groups or i > groups[-1][-1] + 1:
+            groups.append([])
+        groups[-1].append(i)
+    ticks = [(g[0] + g[-1] + 1) // 2 for g in groups if len(g) >= 2]
+    if len(ticks) < 5:
+        return []
+    normalized = {
+        t: cv2.warpPerspective(movies[t], COMPACT_BOARD, (320, 180)) for t in ticks
+    }
+    return choice_sequence(normalized, ticks)
+
+
 def alternate_screen(frame):
     """Detect the narrower camera crop independently of the price board."""
 
@@ -587,6 +614,10 @@ def alternate_screen(frame):
 
 def pictures(movies, event):
     """Candidate stills on the large screen, excluding titles, boards and studio shots."""
+    if event.get("compact") and event["kind"] == "cat":
+        choices = compact_choices(movies, event)
+        if choices:
+            return choices
     samples = []
     for i in range(event["last"] + 2, min(len(movies) - 3, event["stop"] - 2), 2):
         frame = movies[i]
