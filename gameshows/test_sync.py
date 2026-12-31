@@ -36,6 +36,49 @@ def pair(tmp_path, monkeypatch):
     return laptop, server
 
 
+@pytest.mark.parametrize("source", ["push", "pull"])
+def test_auto_only_transfers_published_episode(pair, source):
+    if not shutil.which("rsync"):
+        pytest.skip("rsync unavailable")
+    a, b = pair
+    sender, receiver = (a, b) if source == "push" else (b, a)
+    (sender.paths("42")[0] / "questions.json").write_text("[2]")
+    sender.mark("42")
+    other = sender.paths("43")[1]
+    other.mkdir()
+    (other / "state.json").write_text("[3]")
+    sender.mark("43")
+    assert sync.sync_publication(a.root, "42", source) == 0
+    assert (receiver.paths("42")[0] / "questions.json").read_text() == "[2]"
+    assert not receiver.paths("43")[1].exists()
+    assert sender.inventory()[1] == ["43"]
+    assert a.read("baseline.json")["42"] == b.inventory("42")[0]["42"]
+
+
+def test_background_failure_keeps_marker(pair, monkeypatch):
+    import threading
+
+    a, b = pair
+    a.mark("42")
+    started, release = threading.Event(), threading.Event()
+
+    def offline(*args):
+        started.set()
+        release.wait(5)
+        raise OSError("offline")
+
+    monkeypatch.setattr(sync.Peer, "call", offline)
+    assert not sync.after_publish(b.root, "42", "push")
+    assert sync.after_publish(a.root, "42", "push")
+    assert started.wait(5) and sync.running("42")
+    release.set()
+    for _ in range(100):
+        if not sync.running("42"):
+            break
+        threading.Event().wait(0.01)
+    assert not sync.running("42") and a.inventory()[1] == ["42"]
+
+
 def test_offline_then_retry(pair, monkeypatch):
     a, b = pair
     d = a.paths("42")[1]

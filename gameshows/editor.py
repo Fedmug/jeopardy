@@ -24,7 +24,7 @@ from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
-from . import llama_server, sync_store
+from . import llama_server, sync, sync_store
 from .corpus import TOPICS, Classification, Entry, Episode, media_name
 from .archive import recording_date
 from .dataset import DATA, WORK, inventory, inspect_rows
@@ -1025,6 +1025,10 @@ def dispatch(game, action, data):
         return games()
     if not game.isdecimal():
         raise ValueError("Нет выпуска")
+    if action == "sync-status":
+        return dict(
+            syncRunning=sync.running(game), syncPending=pending_marker(game).is_file()
+        )
     if action == "video-info":
         return video_info(game)
     if action == "locate":
@@ -1140,14 +1144,20 @@ async def api(request):
     if request.headers.get("x-editor") != "1":
         return JSONResponse({}, status_code=403)
     try:
-        result = await run_in_threadpool(
-            dispatch,
-            request.path_params["game"],
-            request.path_params["action"],
-            await request.json(),
-        )
+        game = request.path_params["game"]
+        action = request.path_params["action"]
+        data = await request.json()
+        result = await run_in_threadpool(dispatch, game, action, data)
         if (
-            request.path_params["action"] == "open"
+            action == "export"
+            and data.get("publish")
+            and request.headers.get("x-local-playback") != "1"
+        ):
+            result["syncRunning"] = sync.after_publish(DATA.parent, game, "push")
+        if action == "open":
+            result["syncRunning"] = sync.running(game)
+        if (
+            action == "open"
             and request.headers.get("x-local-playback") == "1"
             and result.get("hasVideo", True)
         ):

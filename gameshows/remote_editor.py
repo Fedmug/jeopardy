@@ -1,5 +1,6 @@
 """Laptop entry point for a server editor forwarded to localhost:18766."""
 
+import json
 import logging
 import re
 import shutil
@@ -14,7 +15,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import editor
+from . import editor, sync
 from .archive import recording_date
 
 UPSTREAM = "http://127.0.0.1:18766"
@@ -185,8 +186,18 @@ def forward(game, action, body):
         )
         if r.ok and action == "prepare" and r.json().get("started"):
             playback.start(game)
-        if r.ok and action == "open":
-            playback.opened(game, r.json().get("videoInfo"))
+        if r.ok and action == "export" and json.loads(body).get("publish"):
+            return JSONResponse(
+                dict(
+                    r.json(),
+                    syncRunning=sync.after_publish(editor.DATA.parent, game, "pull"),
+                )
+            )
+        if r.ok and action in ("open", "sync-status"):
+            result = r.json()
+            if action == "open":
+                playback.opened(game, result.get("videoInfo"))
+            return JSONResponse(dict(result, syncRunning=sync.running(game)))
         return Response(
             r.content, r.status_code, media_type=r.headers.get("Content-Type")
         )

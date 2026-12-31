@@ -883,8 +883,9 @@ async function finish(publish) {
       jobs.find(j => j.game === game).dataset = true;
       $("saveSubjects").hidden = false;
     }
-    showSyncPending(true);
+    showSyncPending(true, data.syncRunning);
     alert("Сохранено в " + data.path +
+      (publish ? (data.syncRunning ? "\nСинхронизация запущена в фоне." : "\nВыпуск в очереди синхронизации.") : "") +
       (data.backup ? "\nПредыдущая версия в " + data.backup : "") +
       (data.issues.length ? "\nЗамечания проверки\n" +
         data.issues.map(x => "№ " + x.index + " · " + x.issue).join("\n") : ""));
@@ -969,14 +970,32 @@ function gameLabel(j) {
     new:"видео", busy:"обработка", failed:"ошибка", ready:"разметка", missing:"поиск видео",
   }[j.status];
   return "№ " + j.game + " · " + j.day.split("-").reverse().join(".") + " · " + kind +
-    (j.syncPending ? " · ожидает синхронизации" : "");
+    (j.syncRunning ? " · синхронизация…" : j.syncPending ? " · ожидает синхронизации" : "");
 }
-function showSyncPending(value) {
-  $("syncPending").hidden = !value;
-  const job = jobs.find(j => j.game === game);
+const syncChecks = new Map();
+function showSyncPending(value, running = syncChecks.has(game), g = game) {
+  const job = jobs.find(j => j.game === g);
+  if (!job) return;
   job.syncPending = value;
-  const option = Array.from($("game").options).find(o => o.value === game);
+  job.syncRunning = running;
+  if (g === game) {
+    $("syncPending").hidden = !value && !running;
+    $("syncPending").textContent = running ? "Синхронизация…" : "Ожидает синхронизации";
+  }
+  const option = Array.from($("game").options).find(o => o.value === g);
   if (option) option.text = gameLabel(job);
+  clearTimeout(syncChecks.get(g));
+  syncChecks.delete(g);
+  if (!running) return;
+  const check = setTimeout(async () => {
+    try {
+      const result = await api("sync-status", {}, g);
+      if (syncChecks.get(g) === check) showSyncPending(result.syncPending, result.syncRunning, g);
+    } catch {
+      if (syncChecks.get(g) === check) showSyncPending(true, false, g);
+    }
+  }, 2000);
+  syncChecks.set(g, check);
 }
 function chooseYear(year, selected) {
   $("year").value = year;
@@ -1023,7 +1042,7 @@ async function openGame(g) {
     const data = job.status === "ready" ? await api("open", {}, g) : null;
     game = g;
     session = data;
-    showSyncPending(data?.syncPending ?? job.syncPending);
+    showSyncPending(data?.syncPending ?? job.syncPending, data?.syncRunning);
     if (data) data.inDataset = !!data.datasetVersion;
     localStorage.setItem("si-game", g);
     $("game").value = g;

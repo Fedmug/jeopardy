@@ -85,7 +85,11 @@ class Store:
         if [self.digest(p) for p in self.paths(game)] != expected:
             raise ValueError(f"{game}: данные изменились во время сверки")
 
-    def inventory(self):
+    def inventory(self, game=None):
+        if game is not None:
+            hashes = [self.digest(p) for p in self.paths(game)]
+            pending = (self.sync / "pending" / game).is_file()
+            return {game: hashes}, [game] if pending else []
         cache = self.read("cache.json")
         games = {
             p.name

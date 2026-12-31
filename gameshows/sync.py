@@ -3,6 +3,8 @@
 import argparse
 import fcntl
 import json
+import logging
+import threading
 from pathlib import Path
 import re
 import shlex
@@ -104,15 +106,19 @@ def direction(base, local, remote):
     return "conflict"
 
 
-def synchronize(store, peer, baseline, local, pending):
-    remote, waiting = peer.call("inventory")
+def synchronize(store, peer, baseline, local, pending, *, game=None, source=None):
+    remote, waiting = peer.call("inventory", game)
     conflicts = 0
     changed = 0
-    for g in sorted(
-        set(baseline) | set(local) | set(remote) | set(pending) | set(waiting), key=int
-    ):
+    games = set(baseline) | set(local) | set(remote) | set(pending) | set(waiting)
+    for g in [game] if game else sorted(games, key=int):
         a, b = local.get(g, EMPTY), remote.get(g, EMPTY)
         action = direction(baseline.get(g, EMPTY), a, b)
+        if source and action not in (source, "equal"):
+            print(
+                f"{g}: конфликт при публикации, обе версии сохранены", file=sys.stderr
+            )
+            return 1
         if action == "conflict" or a == b == EMPTY:
             if g in local and g not in pending:
                 store.mark(g)
@@ -150,6 +156,62 @@ def synchronize(store, peer, baseline, local, pending):
     store.write("baseline.json", baseline)
     print(f"Передано: {changed}. Не завершено: {conflicts}.")
     return int(bool(conflicts))
+
+
+def sync_publication(root, game, source):
+    store = Store(root)
+    # Wait behind other publications and manual syncs, then read fresh hashes.
+    with (store.sync / "run.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        peer = Peer(**store.read("peer.json"))
+        return synchronize(
+            store,
+            peer,
+            store.read("baseline.json"),
+            *store.inventory(game),
+            game=game,
+            source=source,
+        )
+
+
+_active = {}
+_guard = threading.Lock()
+log = logging.getLogger("uvicorn.error")
+
+
+def running(game):
+    with _guard:
+        return game in _active
+
+
+def after_publish(root, game, source):
+    if not (root / ".work/sync/peer.json").is_file():
+        return False
+
+    def finish():
+        with _guard:
+            _active[game] -= 1
+            if not _active[game]:
+                del _active[game]
+
+    def worker():
+        try:
+            if sync_publication(root, game, source):
+                log.warning("Выпуск %s остаётся в очереди синхронизации", game)
+        except Exception:
+            log.exception("Выпуск %s опубликован, но не синхронизирован", game)
+        finally:
+            finish()
+
+    with _guard:
+        _active[game] = _active.get(game, 0) + 1
+    try:
+        threading.Thread(target=worker, daemon=True, name=f"sync-{game}").start()
+    except RuntimeError:
+        finish()
+        log.exception("Не удалось запустить синхронизацию %s", game)
+        return False
+    return True
 
 
 def run(store, command):

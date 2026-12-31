@@ -61,6 +61,50 @@ def test_matching_local_copy_only(tmp_path, recording, monkeypatch):
     assert other.read_bytes() == b"ABCDEF"
 
 
+def test_publish_triggers_once_on_laptop(recording, monkeypatch, sockets):
+    calls = []
+
+    def publish(game, revision, publish, expected):
+        if revision != 1:
+            raise ValueError("stale")
+        return dict(path="42")
+
+    def start(root, game, source):
+        calls.append((game, source))
+        return True
+
+    monkeypatch.setattr(editor, "export", publish)
+    monkeypatch.setattr(editor.sync, "after_publish", start)
+    with TestClient(editor.app) as upstream, TestClient(remote.app) as proxy:
+
+        def forward(method, path, **kw):
+            response = upstream.request(
+                method, path, headers=kw["headers"], content=kw["data"]
+            )
+            result = requests.Response()
+            result.status_code = response.status_code
+            result.headers.update(response.headers)
+            result._content = response.content
+            return result
+
+        monkeypatch.setattr(remote, "request", forward)
+        for client, source in [(upstream, "push"), (proxy, "pull")]:
+            calls.clear()
+
+            def post(revision, publish):
+                return client.post(
+                    "/api/42/export",
+                    headers={"X-Editor": "1"},
+                    json=dict(revision=revision, publish=publish),
+                )
+
+            assert post(1, False).is_success
+            assert post(0, True).is_error
+            assert not calls
+            assert post(1, True).json()["syncRunning"]
+            assert calls == [("42", source)]
+
+
 def test_proxy_download_and_resume(recording, monkeypatch, sockets):
     folder = remote.CACHE / "42"
     folder.mkdir(parents=True)
