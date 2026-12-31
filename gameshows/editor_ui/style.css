@@ -206,6 +206,7 @@ nav small {
   min-width: 0;
 }
 .toolbar {
+  flex-wrap: wrap;
   margin-bottom: 15px;
 }
 h1,
@@ -466,9 +467,7 @@ dialog::backdrop {
   aside {
     padding: 14px 9px;
   }
-  .toolbar {
-    flex-wrap: wrap;
-  }
+
 }
 @media (max-width: 870px) {
   .columns {
@@ -527,9 +526,7 @@ dialog::backdrop {
   nav small {
     display: none;
   }
-  #add {
-    grid-column: 1/-1;
-  }
+
   #status {
     font-size: 11px;
   }

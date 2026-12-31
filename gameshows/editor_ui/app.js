@@ -99,6 +99,9 @@ function checkButton() {
   $("down").disabled = $("next").disabled;
   $("up").disabled = $("prev").disabled;
   $("remove").disabled = session.items.length === 1;
+  $("insertBefore").textContent = `＋ Вставить перед № ${pos + 1}`;
+  $("add").textContent = `＋ Вставить после № ${pos + 1}`;
+  $("remove").textContent = `Удалить № ${pos + 1}`;
 }
 function recognitionWarnings(it) {
   return session.evidence?.[it.origin - 1]?.warnings || [];
@@ -452,7 +455,7 @@ $("reliable").onchange = () => {
 $("saveSubjects").onclick = async () => {
   if (pending || loading || !confirm("Обновить только смысловые темы и достоверность вопроса № " +
       (pos + 1) + " в dataset_ru/" + game + "?")) return;
-  pending = true;
+  setPending(true);
   try {
     await save();
     const result = await api("classify", {revision: session.revision, index: pos + 1, datasetVersion: session.datasetVersion});
@@ -461,7 +464,7 @@ $("saveSubjects").onclick = async () => {
     notice();
     status("✓ Разметка записана в датасет");
   } catch (e) { fail(e); }
-  finally { pending = false; }
+  finally { setPending(false); }
 };
 function media() {
   const q = row().question,
@@ -608,7 +611,7 @@ $("done").onclick = async () => {
   if (check && !current.row.answer.text?.trim()) syncAnswer();
   current.checked = check;
   mark(false);
-  pending = true;
+  setPending(true);
   try {
     await save();
   } catch (e) {
@@ -618,7 +621,7 @@ $("done").onclick = async () => {
     fail(e);
     return;
   } finally {
-    pending = false;
+    setPending(false);
   }
   if (check && current.checked) {
     let next = session.items.findIndex((it, i) => i > idx && !it.checked);
@@ -629,14 +632,17 @@ $("done").onclick = async () => {
 };
 function reorder(i) {
   session.items.forEach((x, j) => (x.row.index = j + 1));
-  mark(false);
   go(i);
+  mark(false);
 }
-$("add").onclick = () => {
-  if (pending) return;
+function insertQuestion(index) {
+  if (pending || loading) return;
   const start = datasetOnly() ? null : Number(video.currentTime.toFixed(2));
-  if (!datasetOnly() && start >= session.duration) return;
-  session.items.splice(pos + 1, 0, {
+  if (!datasetOnly() && start >= session.duration) {
+    notice("Перемотайте видео к началу пропущенного вопроса.");
+    return;
+  }
+  session.items.splice(index, 0, {
     origin: null,
     checked: false,
     start,
@@ -647,23 +653,22 @@ $("add").onclick = () => {
       round: row().round,
       topic: row().topic || "",
       air_date: session.day,
-      question: {},
-      answer: {},
+      question: {text: ""},
+      answer: {text: ""},
     },
   });
-  reorder(pos + 1);
-  $("question").focus();
-};
+  $("search").value = "";
+  $("filter").value = "all";
+  reorder(index);
+  $("topic").select();
+}
+$("insertBefore").onclick = () => insertQuestion(pos);
+$("add").onclick = () => insertQuestion(pos + 1);
 $("remove").onclick = () => {
-  if (
-    !pending &&
-    confirm(
-      "Убрать вопрос из рабочей версии? Исходное распознавание сохранится.",
-    )
-  ) {
-    session.items.splice(pos, 1);
-    reorder(Math.min(pos, session.items.length - 1));
-  }
+  if (pending || loading || session.items.length === 1) return;
+  if (!confirm(`Удалить из рабочей версии ${$("title").textContent}?\nОстальные вопросы будут перенумерованы.`)) return;
+  session.items.splice(pos, 1);
+  reorder(Math.min(pos, session.items.length - 1));
 };
 for (const [id, step] of [
   ["up", -1],
@@ -807,16 +812,32 @@ $("overlay").onpointermove = (e) => {
   showRect();
 };
 $("overlay").onpointerup = $("overlay").onpointercancel = () => (drag = null);
-async function capture(kind, side) {
-  if (pending) return;
+function setPending(value) {
+  pending = value;
+  updateQuickFrame();
+}
+function updateQuickFrame() {
+  $("quickFrame").disabled = !session || loading || pending || !video.paused ||
+    video.seeking || video.error || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+    video.currentTime >= video.duration;
+}
+for (const event of ["play", "pause", "seeking", "seeked", "loadeddata", "canplay", "emptied", "error", "ended"]) {
+  video.addEventListener(event, updateQuickFrame);
+}
+$("quickFrame").onclick = () => {
+  updateQuickFrame();
+  if (!$("quickFrame").disabled) return capture("frame", "question", {crop: [0, 0, 1, 1], trim: false});
+};
+async function capture(kind, side, frame = {crop, trim: $("crop").value === "trim"}) {
+  if (pending || loading) return;
   video.pause();
   const target = item(),
     start = kind === "frame" ? video.currentTime : Number($("from").value),
     end = Number($("to").value);
-  pending = true;
+  setPending(true);
   status("Извлекаю фрагмент…");
   try {
-    const { name } = await api("capture", { kind, start, end, crop, trim: $("crop").value === "trim" });
+    const { name } = await api("capture", { kind, start, end, ...frame });
     if (kind === "voice") {
       target.voiceStart = start;
       target.voiceEnd = end;
@@ -830,7 +851,7 @@ async function capture(kind, side) {
     status("Фрагмент не добавлен");
     fail(e);
   } finally {
-    pending = false;
+    setPending(false);
   }
 }
 $("record").onclick = () => capture(tab, $("soundRole").value);
@@ -849,7 +870,7 @@ async function finish(publish) {
     ? "Обновить выпуск в dataset_ru/" + game + " вместе с вложениями? Предыдущая версия сохранится в резервной копии."
     : "Записать проверенную игру в dataset_ru/" + game + "?";
   if (publish && !confirm(prompt)) return;
-  pending = true;
+  setPending(true);
   main.inert = true;
   try {
     await save();
@@ -869,7 +890,7 @@ async function finish(publish) {
         data.issues.map(x => "№ " + x.index + " · " + x.issue).join("\n") : ""));
   } catch (e) { fail(e); }
   finally {
-    pending = false;
+    setPending(false);
     main.inert = false;
   }
 }
@@ -878,7 +899,7 @@ $("publish").onclick = () => finish(true);
 $("cancel").onclick = () => $("changes").close();
 $("format").onclick = async () => {
   if (!session || loading || pending) return;
-  pending = true;
+  setPending(true);
   video.pause();
   const version = dirty;
   try {
@@ -916,7 +937,7 @@ $("format").onclick = async () => {
   } catch (error) {
     fail(error);
   } finally {
-    pending = false;
+    setPending(false);
   }
 };
 document.onkeydown = (e) => {
@@ -1014,6 +1035,7 @@ async function openGame(g) {
     if (data) {
       $("search").value = "";
       $("filter").value = "all";
+      $("quickFrame").disabled = true;
       const noVideo = data.hasVideo === false;
       $("visual").hidden = noVideo;
       document.querySelector(".columns").classList.toggle("textOnly", noVideo);

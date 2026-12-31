@@ -113,6 +113,33 @@ def test_server_locks_before_snapshot_and_retains_lock(sample, monkeypatch):
         exclusive()
 
 
+@pytest.mark.parametrize("dataset", [False, True])
+def test_full_frame_attachment(sample, monkeypatch, dataset):
+    root = ed.EDITS / "42"
+    if dataset:
+        meta = ed.load(root / "meta.json")
+        ed.write(root / "meta.json", dict(meta, layout="dataset", duration=None))
+        for item in sample["items"]:
+            item.update(start=None, stop=None)
+
+    def extract(args, check):
+        assert check and args[args.index("-ss") + 1] == "12.34"
+        assert args[args.index("-vf") + 1] == "crop=iw*1.0:ih*1.0:iw*0.0:ih*0.0"
+        ed.Path(args[-1]).write_bytes(b"frame")
+
+    monkeypatch.setattr(ed.subprocess, "run", extract)
+    request = dict(kind="frame", start=12.34, crop=[0, 0, 1, 1], trim=False)
+    name = ed.dispatch("42", "capture", request)["name"]
+    assert ed.load((root / "assets" / name).with_suffix(".json"))["start"] == 12.34
+    sample["items"][0]["row"]["question"]["content"].append(name)
+    ed.save("42", sample)
+    row = ed.snapshot("42")["items"][0]["row"]
+    assert row["question"]["content"] == ["42_1.jpg", name]
+    assert "content" not in row["answer"]
+    with pytest.raises(ValueError, match="время"):
+        ed.capture("42", dict(request, start=40))
+
+
 def test_edit_resume_and_reindex(sample):
     items = sample["items"]
     items.reverse()

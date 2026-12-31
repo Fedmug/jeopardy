@@ -53,7 +53,7 @@
         <option value="changed">С правками</option>
       </select>
       <nav id="list"></nav>
-      <button id="add">＋ Добавить вопрос</button>
+
     </aside>
     <div class="body">
       <div class="toolbar between">
@@ -62,6 +62,11 @@
           <h1 id="title"></h1>
         </div>
         <div class="row">
+          <div class="row" role="group" aria-label="Вставить или удалить вопрос">
+            <button id="insertBefore">＋ Вставить перед</button>
+            <button id="add">＋ Вставить после</button>
+            <button id="remove" class="danger">Удалить вопрос</button>
+          </div>
           <button id="prev" title="Alt + ←">←</button
           ><button id="next" title="Alt + →">→</button
           ><button class="primary" id="done" title="Ctrl + Enter">
@@ -86,7 +91,10 @@
               <option>1.25</option>
               <option>1.5</option>
               <option>2</option></select
-            ><output id="time"></output>
+            ><button id="quickFrame" class="accent" disabled
+              title="Поставьте видео на паузу, чтобы добавить весь кадр без обрезки"
+            >＋ Кадр к вопросу</button>
+            <output id="time"></output>
           </div>
           <div class="panel" id="tools">
             <div class="tabs">
@@ -210,8 +218,7 @@
               ><button id="setEnd">↓</button>
             </div>
             <div class="row">
-              <button id="up">↑ Выше</button><button id="down">↓ Ниже</button
-              ><button class="danger" id="remove">Удалить вопрос</button>
+              <button id="up">↑ Выше</button><button id="down">↓ Ниже</button>
             </div>
           </details>
         </section>

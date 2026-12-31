@@ -261,6 +261,23 @@ def ready(game):
     )
 
 
+def video_duration(source):
+    return float(
+        subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "csv=p=0",
+                str(source),
+            ]
+        )
+    )
+
+
 def create_session(game):
     work = VIDEO / game
     root = EDITS / game
@@ -352,20 +369,7 @@ def create_session(game):
                 shutil.copy2(work / name, baseline / name)
         write(baseline / "evidence.json", evidence)
         shutil.copy2(work / "predictions.json", baseline / "predictions.json")
-        duration = float(
-            subprocess.check_output(
-                [
-                    "ffprobe",
-                    "-v",
-                    "error",
-                    "-show_entries",
-                    "format=duration",
-                    "-of",
-                    "csv=p=0",
-                    str(source),
-                ]
-            )
-        )
+        duration = video_duration(source)
         write(
             folder / "meta.json",
             dict(
@@ -770,7 +774,10 @@ def capture(game, data):
     if not identify(source).items() <= meta.items():
         raise ValueError("Запись изменилась")
     start = float(data["start"])
-    if not 0 <= start < meta["duration"]:
+    duration = meta["duration"]
+    if duration is None and data["kind"] == "frame":
+        duration = video_duration(source)
+    if duration is None or not 0 <= start < duration:
         raise ValueError("Проверьте время")
     name = uuid4().hex
     if data["kind"] == "frame":
