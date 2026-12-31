@@ -538,6 +538,7 @@ function heading() {
 function go(i) {
   if (loading || pending || i < 0 || i >= session.items.length) return;
   pos = i;
+  if (!datasetOnly()) switchPosition = null;
   localStorage.setItem("si-pos-" + game, i);
   until = null;
   video.pause();
@@ -729,8 +730,60 @@ document
   .forEach((n) => (n.onclick = () => selectTab(n.dataset.tab)));
 $("markFrom").onclick = () => ($("from").value = video.currentTime.toFixed(2));
 $("markTo").onclick = () => ($("to").value = video.currentTime.toFixed(2));
+const sourceLabels = {
+  local: "Локальная запись", external: "Внешний диск",
+  cache: "Локальный кеш", server: "Поток с сервера",
+};
+let downloadTimer, switchPosition = null;
+function downloadInfo(state) {
+  if (!state.active) return state.error || "";
+  if (state.percent == null) return "Подготовка загрузки…";
+  if (state.percent === 100) return "Проверка и подготовка видео…";
+  return `Скачивание — ${state.percent}%`;
+}
+function showPlayback(state) {
+  clearTimeout(downloadTimer);
+  $("videoSource").hidden = !state;
+  if (!state) return;
+  const label = $("sourceLabel"), button = $("downloadVideo");
+  const server = state.source === "server";
+  label.dataset.source = state.source;
+  label.textContent = sourceLabels[state.source];
+  button.hidden = !server || state.active;
+  button.disabled = false;
+  button.textContent = state.error ? "Повторить загрузку" : "Скачать видео локально";
+  $("downloadInfo").textContent = downloadInfo(state);
+  if (state.active) downloadTimer = setTimeout(() => refreshPlayback("video-status"), 1500);
+}
+function useLocalVideo() {
+  if (loading || !video.paused || !session?.localReady) return;
+  switchPosition = video.readyState ? video.currentTime : null;
+  showPlayback(session.localReady);
+  delete session.localReady;
+  video.src = `/video/${game}?local=1`;
+}
+video.addEventListener("pause", useLocalVideo);
+async function refreshPlayback(action) {
+  const current = session;
+  $("downloadVideo").disabled = true;
+  try {
+    const state = await api(action);
+    if (session !== current) return;
+    if (state.source !== "server") {
+      current.localReady = state;
+      $("downloadInfo").textContent = "Копия готова · переключение на паузе";
+      useLocalVideo();
+    } else showPlayback(state);
+  } catch (error) {
+    if (session === current) showPlayback({source: "server", error: error.message});
+  }
+}
+$("downloadVideo").onclick = () => refreshPlayback("video-download");
 video.onloadedmetadata = () => {
-  if (session && !datasetOnly()) video.currentTime = item().start;
+  if (switchPosition !== null) {
+    video.currentTime = switchPosition;
+    switchPosition = null;
+  } else if (session && !datasetOnly()) video.currentTime = item().start;
   video.playbackRate = Number($("speed").value);
 };
 video.onerror = () =>
@@ -1042,6 +1095,8 @@ async function openGame(g) {
     const data = job.status === "ready" ? await api("open", {}, g) : null;
     game = g;
     session = data;
+    switchPosition = null;
+    showPlayback(data?.playback);
     showSyncPending(data?.syncPending ?? job.syncPending, data?.syncRunning);
     if (data) data.inDataset = !!data.datasetVersion;
     localStorage.setItem("si-game", g);
@@ -1075,6 +1130,8 @@ async function openGame(g) {
       $("jobInfo").textContent =
         job.info ||
         "Локальная обработка видео, распознавание речи и сбор вложений. Это может занять продолжительное время. Можно продолжать редактировать другие выпуски.";
+      if (job.playback && downloadInfo(job.playback))
+        $("jobInfo").textContent += " · " + downloadInfo(job.playback);
       $("retryVideo").hidden = job.status !== "missing";
       $("jobInfo").classList.toggle("missingVideo", job.status === "missing");
       $("start").hidden = job.status === "missing";

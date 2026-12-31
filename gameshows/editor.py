@@ -205,6 +205,10 @@ def text_session(game, root):
     Episode.validate_python(rows)
     source = catalog().get(game, {}).get("source")
     video = identify(Path(source)) if source and Path(source).is_file() else {}
+    if video:
+        video["source_sha256"] = recording_digest(
+            Path(source), video["size"], video["mtime"]
+        )
     EDITS.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=EDITS) as tmp:
         folder = Path(tmp) / game
@@ -241,16 +245,51 @@ def text_session(game, root):
         folder.rename(root)
 
 
+def session_source(game, meta):
+    if not meta.get("source"):
+        return None
+    original = Path(meta["source"])
+    if original.is_file() and identify(original).items() <= meta.items():
+        return original
+
+    # Older synchronized sessions have no digest in meta.json. Keep the
+    # verified binding outside the shared annotation, tied to that exact meta.
+    digest = meta.get("source_sha256")
+    binding = VIDEO / game / "recording.json"
+    if not digest and binding.is_file():
+        saved = load(binding)
+        if saved["meta"] == meta:
+            digest = saved["sha256"]
+    if not digest:
+        return None
+    try:
+        source = Path(recording(game)["source"])
+        stat = source.stat()
+        if stat.st_size == meta["size"] and recording_digest(
+            source, stat.st_size, stat.st_mtime_ns
+        ) == digest:
+            return source
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def source_for(game):
-    meta = EDITS / game / "meta.json"
-    job = (
-        load(meta)
-        if meta.exists() and load(meta).get("layout") == "dataset"
-        else load(VIDEO / game / "job.json")
-    )
+    meta_file = EDITS / game / "meta.json"
+    meta = load(meta_file) if meta_file.is_file() else None
+    job_file = VIDEO / game / "job.json"
+    if meta and (meta["layout"] == "dataset" or not job_file.is_file()):
+        source = session_source(game, meta)
+        if source is None:
+            raise ValueError("Не найдена исходная запись для этой разметки.")
+        return source
+    job = load(job_file)
     source = Path(job["source"])
-    if not identify(source).items() <= job.items():
+    identity = identify(source).items()
+    if not identity <= job.items():
         raise ValueError("Запись изменилась. Проверьте источник.")
+    if meta and not identity <= meta.items() and session_source(game, meta) != source:
+        raise ValueError("Выпуск привязан к другой записи")
     return source
 
 
@@ -374,6 +413,7 @@ def create_session(game):
             folder / "meta.json",
             dict(
                 **job,
+                source_sha256=recording_digest(source, job["size"], job["mtime"]),
                 duration=duration,
                 existing=False,
                 layout=schedule.get("layout", "ntv26"),
@@ -445,10 +485,7 @@ def snapshot(game):
         meta = load(root / "meta.json")
         if meta["layout"] == "dataset":
             initial = load(root / "initial.json")
-            source = Path(meta["source"]) if meta.get("source") else None
-            has_video = bool(
-                source and source.is_file() and identify(source).items() <= meta.items()
-            )
+            has_video = session_source(game, meta) is not None
             return dict(
                 **load(root / "state.json"),
                 taxonomy=TOPICS,
@@ -463,8 +500,11 @@ def snapshot(game):
                 automatic=[item["row"] for item in initial],
                 evidence=[],
             )
-        if not identify(source_for(game)).items() <= meta.items():
-            raise ValueError("Выпуск привязан к другой записи")
+        if (VIDEO / game / "job.json").is_file():
+            source_for(game)
+            has_video = True
+        else:
+            has_video = session_source(game, meta) is not None
         apply_pending_topics(root)
         from .recognition import warnings
 
@@ -548,6 +588,7 @@ def snapshot(game):
             initial=initial,
             day=meta["day"],
             duration=meta["duration"],
+            hasVideo=has_video,
             layout=meta["layout"],
             existing=meta["existing"],
             automatic=load(root / "automatic/questions.json"),
@@ -771,8 +812,6 @@ def capture(game, data):
     root = EDITS / game
     source = source_for(game)
     meta = load(root / "meta.json")
-    if not identify(source).items() <= meta.items():
-        raise ValueError("Запись изменилась")
     start = float(data["start"])
     duration = meta["duration"]
     if duration is None and data["kind"] == "frame":
@@ -835,6 +874,14 @@ def capture(game, data):
 
 def player(game):
     source = source_for(game)
+    if not (VIDEO / game / "job.json").is_file():
+        if source.suffix.lower() == ".mp4":
+            return source
+        stat = source.stat()
+        digest = recording_digest(source, stat.st_size, stat.st_mtime_ns)
+        target = VIDEO / game / f"player-{digest}.mp4"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        return remux(source, target)
     if dataset_file(game).is_file():
         cached = VIDEO / game / "player.mp4"
         return cached if cached.exists() else source
@@ -1044,6 +1091,8 @@ def dispatch(game, action, data):
             raise ValueError("Укажите SI_MODEL или SI_LLAMA_PORT.")
         work = VIDEO / game
         source_for(game)
+        if not (work / "v4_rnnt/words.json").is_file():
+            raise ValueError("Для повторного разбора нужна локальная расшифровка речи.")
         words = load(work / "v4_rnnt/words.json")
         meta = load(EDITS / game / "meta.json")
         segment_start, stop = data["start"], data["stop"]

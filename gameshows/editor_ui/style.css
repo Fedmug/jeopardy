@@ -278,6 +278,14 @@ video {
   gap: 5px;
   margin-top: 9px;
 }
+#sourceLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+#sourceLabel[data-source="server"] { color: #99530a; }
+#sourceLabel[data-source="cache"] { color: #235c95; }
+#downloadVideo { margin-left: auto; }
 .controls button,
 .controls select {
   font-size: 12px;

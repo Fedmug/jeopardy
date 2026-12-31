@@ -209,6 +209,38 @@ def test_range_and_protection(sample):
         )
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_transferred_session_without_video_job(sample, tmp_path, monkeypatch, legacy):
+    root = ed.EDITS / "42"
+    meta = ed.load(root / "meta.json")
+    digest = meta["source_sha256"]
+    work = ed.VIDEO / "42"
+    work.rename(tmp_path / "old-work")
+    moved = tmp_path / "server.mp4"
+    (tmp_path / "movie.mp4").rename(moved)
+    monkeypatch.setattr(ed, "calendar", lambda: {"42": meta["day"]})
+    monkeypatch.setattr(ed, "recording", lambda game: dict(source=str(moved)))
+    if legacy:
+        del meta["source_sha256"]
+        ed.write(root / "meta.json", meta)
+        assert not ed.snapshot("42")["hasVideo"]
+        work.mkdir()
+        ed.write(work / "recording.json", dict(meta=meta, sha256=digest))
+    state = (root / "state.json").read_bytes()
+    reopened = ed.snapshot("42")
+    assert reopened["hasVideo"] and reopened["items"] == sample["items"]
+    assert ed.player("42") == moved
+    assert ed.video_info("42")["sha256"] == digest
+    assert not (work / "job.json").exists()
+    wrong = tmp_path / "wrong.mp4"
+    wrong.write_bytes(b"other")
+    monkeypatch.setattr(ed, "recording", lambda game: dict(source=str(wrong)))
+    assert not ed.snapshot("42")["hasVideo"]
+    with pytest.raises(ValueError, match="исходная запись"):
+        ed.source_for("42")
+    assert (root / "state.json").read_bytes() == state
+
+
 def test_refreshed_caption_preserves_edits_and_baseline(sample):
     work = ed.VIDEO / "42"
     sample["items"][0]["row"]["question"]["text"] = "Ручная правка"

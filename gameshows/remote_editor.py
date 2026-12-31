@@ -1,5 +1,6 @@
 """Laptop entry point for a server editor forwarded to localhost:18766."""
 
+import errno
 import json
 import logging
 import re
@@ -58,7 +59,7 @@ def download(game, info, partial):
     if offset and offset >= size:
         offset = 0
     if shutil.disk_usage(partial.parent).free < size - offset + 1024**3:
-        raise OSError("Слишком мало места для видео")
+        raise OSError(errno.ENOSPC, "Слишком мало места для видео")
     headers = {"X-Editor": "1", "Accept-Encoding": "identity"}
     if offset:
         headers["Range"] = f"bytes={offset}-"
@@ -119,50 +120,100 @@ def local_player(game, info, fetch):
     return target
 
 
+def source_kind(path):
+    if not path or not path.is_file():
+        return "server"
+    if path.is_relative_to(CACHE):
+        return "cache"
+    try:
+        if path.is_relative_to(editor.external_archive()):
+            return "external"
+    except (OSError, ValueError):
+        pass
+    return "local"
+
+
 class Playback:
     def __init__(self):
         self.lock = threading.Lock()
         self.pending = set()
         self.ready = {}
         self.open_digest = {}
+        self.transfers = {}
+        self.errors = {}
+
+    def status(self, game):
+        with self.lock:
+            path = self.ready.get(game)
+            info = self.transfers.get(game)
+            active = game in self.pending
+            error = self.errors.get(game)
+        result = dict(source=source_kind(path), active=active, error=error)
+        if active and info:
+            partial = CACHE / game / (info["sha256"] + ".part")
+            try:
+                size = partial.stat().st_size
+            except FileNotFoundError:
+                pass
+            else:
+                result["percent"] = min(100, size * 100 // max(1, info["size"]))
+        return result
 
     def start(self, game):
         with self.lock:
             if game in self.pending:
                 return
             self.pending.add(game)
+            self.errors.pop(game, None)
         threading.Thread(target=self.prefetch, args=(game,), daemon=True).start()
 
     def prefetch(self, game):
+        path = None
         try:
             result = request(
                 "POST", f"/api/{game}/video-info", headers={"X-Editor": "1"}, json={}
             )
             result.raise_for_status()
             info = result.json()
-            path = local_player(game, info, True)
+            if not re.fullmatch(r"[a-f0-9]{64}", info["sha256"]):
+                raise ValueError("Неверная контрольная сумма видео")
             with self.lock:
-                if self.open_digest.get(game) == info["sha256"]:
-                    self.ready[game] = path
+                self.transfers[game] = info
+            path = local_player(game, info, True)
             log.info("Видео %s готово на ноутбуке: %s", game, path)
-        except Exception:
+        except Exception as exc:
+            with self.lock:
+                self.errors[game] = (
+                    "Недостаточно места для видео."
+                    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC
+                    else "Не удалось загрузить видео. Повторите попытку."
+                )
             log.exception(
                 "Не удалось сохранить видео %s. Доступен серверный плеер", game
             )
         finally:
             with self.lock:
+                if path and self.open_digest.get(game):
+                    if self.open_digest[game] == info["sha256"]:
+                        self.ready[game] = path
+                    else:
+                        self.errors[game] = "Запись изменилась. Откройте выпуск заново."
                 self.pending.discard(game)
+                self.transfers.pop(game, None)
 
     def opened(self, game, info):
         with self.lock:
             self.ready.pop(game, None)
+            self.errors.pop(game, None)
             self.open_digest[game] = info["sha256"] if info else None
             if not info or game in self.pending:
                 return
         try:
             path = local_player(game, info, False)
             if path:
-                self.ready[game] = path
+                with self.lock:
+                    if self.open_digest.get(game) == info["sha256"]:
+                        self.ready[game] = path
             elif (CACHE / game / (info["sha256"] + ".part")).exists():
                 self.start(game)
         except Exception:
@@ -173,6 +224,13 @@ playback = Playback()
 
 
 def forward(game, action, body):
+    if action in ("video-download", "video-status"):
+        if action == "video-download":
+            if not playback.open_digest.get(game):
+                return JSONResponse({"error": "Сначала откройте выпуск с видео."}, 409)
+            if playback.status(game)["source"] == "server":
+                playback.start(game)
+        return JSONResponse(playback.status(game))
     try:
         r = request(
             "POST",
@@ -184,6 +242,12 @@ def forward(game, action, body):
                 "X-Local-Playback": "1",
             },
         )
+        if r.ok and action == "games":
+            jobs = r.json()
+            for job in jobs:
+                if job["status"] == "busy":
+                    job["playback"] = playback.status(job["game"])
+            return JSONResponse(jobs)
         if r.ok and action == "prepare" and r.json().get("started"):
             playback.start(game)
         if r.ok and action == "export" and json.loads(body).get("publish"):
@@ -197,6 +261,8 @@ def forward(game, action, body):
             result = r.json()
             if action == "open":
                 playback.opened(game, result.get("videoInfo"))
+                if result.get("videoInfo"):
+                    result["playback"] = playback.status(game)
             return JSONResponse(dict(result, syncRunning=sync.running(game)))
         return Response(
             r.content, r.status_code, media_type=r.headers.get("Content-Type")

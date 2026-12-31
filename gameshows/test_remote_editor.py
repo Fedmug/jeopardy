@@ -59,6 +59,13 @@ def test_matching_local_copy_only(tmp_path, recording, monkeypatch):
     match.write_bytes(b"abcdef")
     assert remote.local_player("42", recording, True) == match
     assert other.read_bytes() == b"ABCDEF"
+    remote.playback.opened("42", recording)
+    assert remote.playback.status("42")["source"] == "local"
+    external = tmp_path / "external/Jeopardy/ArchiveNTV/2025" / match.name
+    external.parent.mkdir(parents=True)
+    match.rename(external)
+    remote.playback.opened("42", recording)
+    assert remote.playback.status("42")["source"] == "external"
 
 
 def test_publish_triggers_once_on_laptop(recording, monkeypatch, sockets):
@@ -147,6 +154,10 @@ def test_proxy_download_and_resume(recording, monkeypatch, sockets):
             == recording
         )
         assert client.get("/video/42").status_code == 307
+        assert client.post("/api/42/video-status", headers=headers).json() == dict(
+            source="server", active=True, percent=50, error=None
+        )
+        assert client.post("/api/42/video-download", headers=headers).json()["active"]
         assert part.read_bytes() == b"abc"
         done.set()
         for _ in range(100):
@@ -158,6 +169,47 @@ def test_proxy_download_and_resume(recording, monkeypatch, sockets):
         assert client.get("/video/42", headers={"Range": "bytes=1-2"}).content == b"bc"
         assert client.get("/video/42").content == b"abcdef"
         assert calls == ["bytes=3-"]
+        assert client.post("/api/42/video-status", headers=headers).json() == dict(
+            source="cache", active=False, error=None
+        )
+
+
+def test_download_on_demand_and_retry(recording, monkeypatch, sockets):
+    headers = {"X-Editor": "1"}
+    calls = []
+
+    def request(method, path, **kwargs):
+        assert path == "/api/42/video-info"
+        response = requests.Response()
+        response.status_code = 200
+        monkeypatch.setattr(response, "json", lambda: recording)
+        return response
+
+    def download(game, info, partial):
+        calls.append(game)
+        partial.write_bytes(b"broken" if len(calls) == 1 else b"abcdef")
+
+    monkeypatch.setattr(remote, "request", request)
+    monkeypatch.setattr(remote, "download", download)
+    with TestClient(remote.app) as client:
+        url = "/api/42/video-download"
+        assert client.post(url).status_code == 403
+        assert client.post(url, headers=headers).status_code == 409
+        remote.playback.opened("42", recording)
+        assert not calls
+        for attempt in range(2):
+            assert client.post(url, headers=headers).is_success
+            for _ in range(100):
+                state = client.post("/api/42/video-status", headers=headers).json()
+                if not state["active"]:
+                    break
+                threading.Event().wait(0.01)
+            assert not state["active"]
+            if not attempt:
+                assert state["error"] and state["source"] == "server"
+        assert state["source"] == "cache" and not state["error"]
+        assert client.get("/video/42").content == b"abcdef"
+        assert calls == ["42", "42"]
 
 
 def test_bad_digest_not_published(recording, monkeypatch):
