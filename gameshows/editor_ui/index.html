@@ -9,7 +9,8 @@
   <header>
     <div class="brand"><b>СИ</b> Разметка</div>
     <select id="year" aria-label="Год выпуска"></select>
-    <select id="game" aria-label="Выпуск"></select>
+    <select id="game" aria-label="Выпуск" title="Чтобы заменить ранее открытый выпуск при синхронизации, остановите сервер редактора и запустите его снова после синхронизации. Закрытия вкладки недостаточно."></select>
+    <span id="syncPending" role="status" hidden title="Локальные изменения отмечены для синхронизации. Редактор не отправляет их автоматически.">Ожидает синхронизации</span>
     <span id="status" role="status"></span>
     <button id="format" title="Проверить вопросы, ответы, комментарии и темы">Оформить выпуск</button>
     <button id="export">Выгрузить</button

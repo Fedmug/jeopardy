@@ -24,7 +24,7 @@ from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
-from . import llama_server
+from . import llama_server, sync_store
 from .corpus import TOPICS, Classification, Entry, Episode, media_name
 from .archive import recording_date
 from .dataset import DATA, WORK, inventory, inspect_rows
@@ -41,6 +41,42 @@ EDITS = WORK / "annotations"
 STATIC = Path(__file__).with_name("editor_ui")
 LOCK = threading.RLock()
 TASKS = {}
+OPEN_LOCKS = None
+
+
+def pending_marker(game):
+    return Path(EDITS).parent / "sync" / "pending" / game
+
+
+def mark_pending(game):
+    sync_store.mark_pending(Path(EDITS).parent / "sync", game)
+
+
+def open_game(game):
+    if OPEN_LOCKS is None:
+        return snapshot(game)
+
+    import fcntl
+
+    # Tabs can keep editing after another game is opened. Only process exit
+    # guarantees all sessions are gone, so retain each successful open's fd.
+    with LOCK:
+        path = Path(EDITS).parent / "sync" / "locks" / game
+        if path in OPEN_LOCKS:
+            return snapshot(game)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = path.open("a")
+        try:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise ValueError("Выпуск занят синхронизацией. Попробуйте позже.") from exc
+            result = snapshot(game)
+        except BaseException:
+            handle.close()
+            raise
+        OPEN_LOCKS[path] = handle
+        return result
 
 
 def files(row):
@@ -394,6 +430,7 @@ def apply_pending_topics(root):
     if changed:
         state["revision"] += 1
         write(root / "state.json", state)
+        mark_pending(root.name)
     pending.rename(root / "applied-topics.json")
 
 
@@ -411,6 +448,7 @@ def snapshot(game):
             return dict(
                 **load(root / "state.json"),
                 taxonomy=TOPICS,
+                syncPending=pending_marker(game).is_file(),
                 datasetVersion=dataset_version(game),
                 initial=initial,
                 day=meta["day"],
@@ -501,6 +539,7 @@ def snapshot(game):
         return dict(
             **load(root / "state.json"),
             taxonomy=TOPICS,
+            syncPending=pending_marker(game).is_file(),
             datasetVersion=dataset_version(game),
             initial=initial,
             day=meta["day"],
@@ -572,6 +611,7 @@ def save(game, data):
             validate_item(item, i, meta, root)
         rev = state["revision"] + 1
         write(root / "state.json", dict(revision=rev, items=items))
+        mark_pending(game)
         return dict(revision=rev)
 
 
@@ -622,6 +662,7 @@ def save_classification(game, revision, index, expected=None):
         if path.read_bytes() != before:
             raise ValueError("Файл датасета изменился. Обновите выпуск.")
         write(path, rows)
+        mark_pending(game)
         return dict(index=index, datasetVersion=dataset_version(game))
 
 
@@ -709,6 +750,7 @@ def export(game, revision, publish=False, expected=None):
                 write(Path(tmp) / "issues.json", issues)
                 Path(tmp).rename(version)
         backup = publish_version(game, version, expected) if publish else None
+        mark_pending(game)
         return dict(
             backup=backup,
             datasetVersion=dataset_version(game),
@@ -964,6 +1006,7 @@ def games():
                 status=status,
                 info=info,
                 dataset=dataset,
+                syncPending=pending_marker(game).is_file(),
                 video=local,
             )
         )
@@ -982,7 +1025,7 @@ def dispatch(game, action, data):
     if action == "open":
         if game in TASKS and TASKS[game].poll() is None:
             raise ValueError("Обработка ещё идёт")
-        return snapshot(game)
+        return open_game(game)
     if action == "analyse":
         from .dialogue import analyse, segment, model_path
 
@@ -1171,4 +1214,5 @@ if __name__ == "__main__":
     else:
         import uvicorn
 
+        OPEN_LOCKS = {}
         uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)

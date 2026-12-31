@@ -74,6 +74,7 @@ async function save() {
         items: session.items,
       });
       session.revision = res.revision;
+      showSyncPending(true);
       saved = version;
       notice();
       status("✓ Сохранено");
@@ -456,6 +457,7 @@ $("saveSubjects").onclick = async () => {
     await save();
     const result = await api("classify", {revision: session.revision, index: pos + 1, datasetVersion: session.datasetVersion});
     session.datasetVersion = result.datasetVersion;
+    showSyncPending(true);
     notice();
     status("✓ Разметка записана в датасет");
   } catch (e) { fail(e); }
@@ -860,6 +862,7 @@ async function finish(publish) {
       jobs.find(j => j.game === game).dataset = true;
       $("saveSubjects").hidden = false;
     }
+    showSyncPending(true);
     alert("Сохранено в " + data.path +
       (data.backup ? "\nПредыдущая версия в " + data.backup : "") +
       (data.issues.length ? "\nЗамечания проверки\n" +
@@ -940,13 +943,25 @@ document.onkeydown = (e) => {
     go(pos + (e.key === "ArrowLeft" ? -1 : 1));
   }
 };
+function gameLabel(j) {
+  const kind = j.dataset ? "текст" : j.lookup || {
+    new:"видео", busy:"обработка", failed:"ошибка", ready:"разметка", missing:"поиск видео",
+  }[j.status];
+  return "№ " + j.game + " · " + j.day.split("-").reverse().join(".") + " · " + kind +
+    (j.syncPending ? " · ожидает синхронизации" : "");
+}
+function showSyncPending(value) {
+  $("syncPending").hidden = !value;
+  const job = jobs.find(j => j.game === game);
+  job.syncPending = value;
+  const option = Array.from($("game").options).find(o => o.value === game);
+  if (option) option.text = gameLabel(job);
+}
 function chooseYear(year, selected) {
   $("year").value = year;
   const group = jobs.filter(j => j.day.slice(0,4) === year)
     .sort((a,b) => a.day.localeCompare(b.day) || Number(a.game)-Number(b.game));
-  $("game").replaceChildren(...group.map(j => new Option(
-    "№ " + j.game + " · " + j.day.split("-").reverse().join(".") + " · " +
-      (j.dataset ? "текст" : j.lookup || {new:"видео", busy:"обработка", failed:"ошибка", ready:"разметка", missing:"поиск видео"}[j.status]), j.game)));
+  $("game").replaceChildren(...group.map(j => new Option(gameLabel(j), j.game)));
   const target = group.find(j => j.game === selected) ||
     group.find(j => j.status === "ready") || group.find(j => j.status !== "missing") || group[0];
   $("game").value = target.game;
@@ -987,6 +1002,7 @@ async function openGame(g) {
     const data = job.status === "ready" ? await api("open", {}, g) : null;
     game = g;
     session = data;
+    showSyncPending(data?.syncPending ?? job.syncPending);
     if (data) data.inDataset = !!data.datasetVersion;
     localStorage.setItem("si-game", g);
     $("game").value = g;

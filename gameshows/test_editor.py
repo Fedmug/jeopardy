@@ -56,6 +56,63 @@ def sample(tmp_path, monkeypatch):
     return ed.snapshot("42")
 
 
+def test_sync_pending_tracks_local_changes(sample, monkeypatch):
+    monkeypatch.setattr(ed, "catalog", lambda: {"42": dict(day="2026-01-22")})
+    marker = ed.EDITS.parent / "sync/pending/42"
+    assert not sample["syncPending"] and not ed.games()[0]["syncPending"]
+    with pytest.raises(ValueError):
+        ed.save("42", dict(sample, revision=1))
+    with pytest.raises(ValueError):
+        ed.export("42", 0)
+    assert not marker.exists()
+    for item in sample["items"]:
+        item["checked"] = True
+    ed.save("42", sample)
+    assert marker.is_file() and ed.games()[0]["syncPending"]
+    assert ed.snapshot("42")["syncPending"]
+    marker.unlink()
+    assert not ed.snapshot("42")["syncPending"]
+    ed.export("42", 1)
+    assert marker.is_file()
+    marker.unlink()
+    ed.export("42", 1, True)
+    assert marker.is_file()
+
+
+def test_server_locks_before_snapshot_and_retains_lock(sample, monkeypatch):
+    fcntl = pytest.importorskip("fcntl")
+    folder = ed.EDITS.parent / "sync/locks"
+    assert not folder.exists()
+    folder.mkdir(parents=True)
+    locks = {}
+    monkeypatch.setattr(ed, "OPEN_LOCKS", locks)
+    with (folder / "42").open("a") as installer:
+        def exclusive():
+            fcntl.flock(installer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        def snapshot(game):
+            with pytest.raises(BlockingIOError):
+                exclusive()
+            return sample
+
+        monkeypatch.setattr(ed, "snapshot", snapshot)
+        exclusive()
+        with pytest.raises(ValueError, match="синхронизацией"):
+            ed.dispatch("42", "open", {})
+        fcntl.flock(installer, fcntl.LOCK_UN)
+        try:
+            for _ in range(2):
+                assert ed.dispatch("42", "open", {}) is sample
+            fcntl.flock(installer, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            fcntl.flock(installer, fcntl.LOCK_UN)
+            with pytest.raises(BlockingIOError):
+                exclusive()
+        finally:
+            for handle in locks.values():
+                handle.close()
+        exclusive()
+
+
 def test_edit_resume_and_reindex(sample):
     items = sample["items"]
     items.reverse()
@@ -235,7 +292,9 @@ def test_transcript_without_video_has_priority(tmp_path, monkeypatch):
     session["items"][0]["row"]["comment"] = "Пояснение"
     session["items"][0]["checked"] = True
     ed.save("341", session)
-    assert ed.snapshot("341")["items"][0]["row"]["comment"] == "Пояснение"
+    reopened = ed.snapshot("341")
+    assert reopened["syncPending"]
+    assert reopened["items"][0]["row"]["comment"] == "Пояснение"
     assert ed.load(folder / "questions.json") == rows
     assert ed.export("341", 1)["path"]
     with pytest.raises(ValueError):
@@ -271,9 +330,13 @@ def test_classification_and_reliability(sample):
         topics=topics, is_reliable=False, comment="Черновик"
     )
     ed.save("42", updated)
+    marker = ed.EDITS.parent / "sync/pending/42"
+    marker.unlink()
     with pytest.raises(ValueError):
         ed.save_classification("42", 1, 1)
+    assert not marker.exists()
     ed.save_classification("42", 2, 1)
+    assert marker.is_file()
     assert ed.load(file) == [
         dict(original[0], topics=topics, is_reliable=False),
         original[1],
@@ -428,7 +491,9 @@ def test_pending_video_topics_apply_once(sample):
     ed.save("42", sample)
     change = dict(topic="...ай...", topics=[dict(topic="Язык")])
     ed.write(root / "pending-topics.json", {"1": change, "2": change})
+    (ed.EDITS.parent / "sync/pending/42").unlink()
     loaded = ed.snapshot("42")
+    assert loaded["syncPending"]
     changed, manual = loaded["items"]
     assert manual["row"]["topic"] == "Правка"
     assert manual["row"]["topics"] == [dict(topic="Наука")]

@@ -118,6 +118,10 @@ button:focus-visible {
   border-color: #50677c;
   max-width: 35vw;
 }
+#syncPending {
+  color: #ffc769;
+  font-size: 13px;
+}
 #status {
   margin-left: auto;
   color: #c5e8e4;
