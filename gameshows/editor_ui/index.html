@@ -10,11 +10,23 @@
     <div class="brand"><b>СИ</b> Разметка</div>
     <select id="year" aria-label="Год выпуска"></select>
     <select id="game" aria-label="Выпуск" title="Чтобы заменить ранее открытый выпуск при синхронизации, остановите сервер редактора и запустите его снова после синхронизации. Закрытия вкладки недостаточно."></select>
-    <span id="syncPending" role="status" hidden title="После публикации в датасет редактор запускает синхронизацию. Если передача не удалась, выпуск остаётся в очереди.">Ожидает синхронизации</span>
+    <span id="syncPending" role="status" hidden title="Выпуск ожидает синхронизации">Sync wait</span>
+    <span id="connection" role="status" hidden></span>
     <span id="status" role="status"></span>
-    <button id="format" title="Проверить вопросы, ответы, комментарии и темы">Оформить выпуск</button>
-    <button id="export">Выгрузить</button
-    ><button id="publish">В датасет</button>
+    <button id="format" title="Оформить выпуск: проверить вопросы, ответы, комментарии и темы">format</button>
+    <button id="export" class="iconButton" aria-label="Выгрузить"
+      title="Выгрузить — сохранить отдельную версию без публикации">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+      </svg>
+    </button>
+    <button id="publish" class="iconButton" aria-label="В датасет"
+      title="В датасет — опубликовать вопросы и вложения и запустить синхронизацию">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <ellipse cx="10" cy="5" rx="8" ry="3" />
+        <path d="M2 5v13c0 1.7 3.6 3 8 3l3-.2M18 5v4M2 11.5c0 1.7 3.6 3 8 3l2-.1M18 22V12m-4 4 4-4 4 4" />
+      </svg>
+    </button>
   </header>
   <div id="error" role="alert" hidden></div>
   <section id="prepare" hidden>
@@ -56,22 +68,16 @@
 
     </aside>
     <div class="body">
+      <small id="context"></small>
       <div class="toolbar between">
-        <div>
-          <small id="context"></small>
-          <h1 id="title"></h1>
-        </div>
-        <div class="row">
-          <div class="row" role="group" aria-label="Вставить или удалить вопрос">
-            <button id="insertBefore">＋ Вставить перед</button>
-            <button id="add">＋ Вставить после</button>
-            <button id="remove" class="danger">Удалить вопрос</button>
-          </div>
-          <button id="prev" title="Alt + ←">←</button
-          ><button id="next" title="Alt + →">→</button
-          ><button class="primary" id="done" title="Ctrl + Enter">
-            Проверено →
-          </button>
+        <h1 id="title"></h1>
+        <div class="row" role="group" aria-label="Действия с вопросом">
+          <button id="insertBefore" aria-label="Вставить вопрос перед текущим">＋ До</button>
+          <button id="add" aria-label="Вставить вопрос после текущего">＋ После</button>
+          <button id="remove" class="danger">Удалить</button>
+          <button id="prev" title="Предыдущий вопрос · Alt + ←">←</button>
+          <button id="next" title="Следующий вопрос · Alt + →">→</button>
+          <button class="primary" id="done">✓ Далее</button>
         </div>
       </div>
       <div class="columns">
@@ -92,7 +98,7 @@
               <option>1.5</option>
               <option>2</option></select
             ><button id="quickFrame" class="accent" disabled
-              title="Поставьте видео на паузу, чтобы добавить весь кадр без обрезки"
+              title="На паузе: добавить иллюстрацию без полей. Если экран не найден, сохранится весь кадр"
             >＋ Кадр к вопросу</button>
             <output id="time"></output>
           </div>

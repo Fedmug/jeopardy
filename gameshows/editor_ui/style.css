@@ -78,6 +78,20 @@ button {
   font-weight: 550;
   line-height: 1.35;
 }
+header .iconButton {
+  display: grid;
+  place-items: center;
+  padding: 7px;
+}
+.iconButton svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 button:hover,
 nav button.current {
   background: #e3f3f1;
@@ -118,6 +132,9 @@ button:focus-visible {
   border-color: #50677c;
   max-width: 35vw;
 }
+#connection { font-size: 13px; color: #ffbdad; }
+#connection[data-state="online"] { color: #92e7c6; }
+#connection[data-state="connecting"] { color: #ffc769; }
 #syncPending {
   color: #ffc769;
   font-size: 13px;
@@ -206,8 +223,21 @@ nav small {
   min-width: 0;
 }
 .toolbar {
-  flex-wrap: wrap;
-  margin-bottom: 15px;
+  margin-bottom: 12px;
+}
+.toolbar h1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toolbar .row {
+  flex: none;
+  gap: 5px;
+}
+.toolbar button {
+  padding: 6px 9px;
+  white-space: nowrap;
 }
 h1,
 h2,
@@ -494,7 +524,10 @@ dialog::backdrop {
     flex-wrap: wrap;
   }
   .toolbar {
-    gap: 12px;
+    gap: 6px;
+  }
+  .toolbar button {
+    padding-inline: 6px;
   }
   #status {
     order: 5;
@@ -510,6 +543,12 @@ dialog::backdrop {
   }
 }
 @media (max-width: 600px) {
+  .toolbar {
+    flex-wrap: wrap;
+  }
+  .toolbar .row {
+    max-width: 100%;
+  }
   main {
     display: block;
   }
@@ -564,7 +603,16 @@ dialog::backdrop {
 #raw summary {font-weight: 600; color: var(--accent);}
 .columns.textOnly {grid-template-columns: minmax(0, 850px); justify-content: center;}
 #year {min-width: 84px;}
-@media (min-width: 871px) {header {flex-wrap: wrap;} #game {max-width: 290px;}}
+@media (min-width: 871px) {
+  header { white-space: nowrap; }
+  header button, #year { flex-shrink: 0; }
+  #game { max-width: 290px; min-width: 100px; }
+  #status { overflow: hidden; text-overflow: ellipsis; }
+}
+@media (min-width: 871px) and (max-width: 1080px) {
+  header { gap: 6px; padding-inline: 10px; }
+  .brand { margin-right: 0; font-size: 0; }
+}
 .classification {
   display: grid;
   gap: 9px;

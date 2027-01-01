@@ -1,6 +1,10 @@
 import hashlib
-import threading
+from pathlib import Path
+import shutil
 import socket
+import subprocess
+import threading
+from unittest.mock import Mock
 
 import pytest
 import requests
@@ -110,6 +114,91 @@ def test_publish_triggers_once_on_laptop(recording, monkeypatch, sockets):
             assert not calls
             assert post(1, True).json()["syncRunning"]
             assert calls == [("42", source)]
+
+
+def test_sync_status_stays_local_until_pull_finishes(monkeypatch, sockets):
+    running = {"42"}
+    monkeypatch.setattr(remote.sync, "running", running.__contains__)
+    upstream = Mock(return_value=Mock(ok=True))
+    upstream.return_value.json.return_value = dict(syncPending=False, syncRunning=False)
+    monkeypatch.setattr(remote, "request", upstream)
+    with TestClient(remote.app, headers={"X-Editor": "1"}) as client:
+        assert client.post("/api/42/sync-status", json={}).json() == dict(
+            syncPending=True, syncRunning=True
+        )
+        upstream.assert_not_called()
+        client.post("/api/43/sync-status", json={})
+        running.clear()
+        assert client.post("/api/42/sync-status", json={}).json() == dict(
+            syncPending=False, syncRunning=False
+        )
+    assert [call.args[1] for call in upstream.call_args_list] == [
+        "/api/43/sync-status",
+        "/api/42/sync-status",
+    ]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="requires Node.js")
+def test_reconnect_refreshes_pending_without_republishing():
+    app = Path(__file__).with_name("editor_ui").joinpath("app.js").read_text()
+    functions = (
+        app[app.index("const syncChecks") : app.index("function chooseYear")]
+        + app[
+            app.index("const connectionLabels") : app.index(
+                'if (location.port === "18765") monitorConnection()'
+            )
+        ]
+    )
+    script = (
+        """
+    const assert = require('node:assert/strict');
+    const game = '42', jobs = [{game}], location = {port: '18765'}, loading = false;
+    const elements = {connection: {dataset: {}, setAttribute() {}}, game: {options: []}, syncPending: {}};
+    const $ = id => elements[id];
+    const setTimeout = fn => fn, clearTimeout = () => {};
+    let online = true;
+    const fetch = async () => ({ok: online, json: async () => ({status: 'online'})});
+    const calls = [];
+    let result;
+    const api = async (...args) => {
+      calls.push(args);
+      if (!online) throw Error('disconnected');
+      return result;
+    };
+    """
+        + functions
+        + """
+    (async () => {
+      await monitorConnection();
+      showSyncPending(true, true);
+      online = false;
+      await syncChecks.get(game)();
+      assert.equal(elements.syncPending.textContent, 'Sync wait');
+      await monitorConnection();
+      assert.equal(elements.connection.dataset.state, 'checking');
+      await monitorConnection();
+      assert.equal(elements.connection.dataset.state, 'offline');
+      const retry = syncChecks.get(game);
+      online = true;
+      await monitorConnection();
+      assert.notEqual(syncChecks.get(game), retry);
+      result = {syncPending: false, syncRunning: false};
+      await syncChecks.get(game)();
+      assert.equal(elements.syncPending.hidden, true);
+      assert.equal(syncChecks.size, 0);
+      assert.deepEqual(calls, [['sync-status', {}, game], ['sync-status', {}, game]]);
+
+      showSyncPending(true, true);
+      const stale = syncChecks.get(game)();
+      showSyncPending(true, false);
+      await stale;
+      assert.equal(elements.syncPending.hidden, false);
+      await monitorConnection();
+      assert.equal(syncChecks.size, 0);
+    })().catch(error => { console.error(error); process.exitCode = 1; });
+    """
+    )
+    subprocess.run(["node", "-e", script], check=True, timeout=10)
 
 
 def test_proxy_download_and_resume(recording, monkeypatch, sockets):

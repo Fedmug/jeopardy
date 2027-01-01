@@ -36,6 +36,7 @@ function notice(msg = "") {
 }
 function status(msg) {
   $("status").textContent = msg;
+  $("status").title = msg;
 }
 async function api(action, data = {}, g = game) {
   const response = await fetch("/api/" + g + "/" + action, {
@@ -93,15 +94,18 @@ window.onbeforeunload = (e) => {
   }
 };
 function checkButton() {
-  $("done").textContent = item().checked ? "Снять отметку" : "Проверено →";
+  $("done").textContent = item().checked ? "Снять ✓" : "✓ Далее";
+  $("done").title = item().checked
+    ? "Снять отметку проверки · Ctrl + Enter"
+    : "Отметить проверенным и перейти к следующему непроверенному · Ctrl + Enter";
   $("prev").disabled = pos === 0;
   $("next").disabled = pos === session.items.length - 1;
   $("down").disabled = $("next").disabled;
   $("up").disabled = $("prev").disabled;
   $("remove").disabled = session.items.length === 1;
-  $("insertBefore").textContent = `＋ Вставить перед № ${pos + 1}`;
-  $("add").textContent = `＋ Вставить после № ${pos + 1}`;
-  $("remove").textContent = `Удалить № ${pos + 1}`;
+  $("insertBefore").title = `Вставить вопрос перед № ${pos + 1}`;
+  $("add").title = `Вставить вопрос после № ${pos + 1}`;
+  $("remove").title = `Удалить вопрос № ${pos + 1}`;
 }
 function recognitionWarnings(it) {
   return session.evidence?.[it.origin - 1]?.warnings || [];
@@ -534,6 +538,7 @@ function heading() {
     " · " +
     (row().topic || "Без темы") +
     (row().price ? " за " + row().price : "");
+  $("title").title = $("title").textContent;
 }
 function go(i) {
   if (loading || pending || i < 0 || i >= session.items.length) return;
@@ -828,10 +833,10 @@ for (const [id, d] of [
 }
 function drawCrop() {
   const mode = $("crop").value;
-  $("overlay").hidden = tab !== "frame" || mode === "full";
+  $("overlay").hidden = tab !== "frame" || mode === "full" || mode === "trim";
   $("overlay").style.pointerEvents = mode === "manual" ? "auto" : "none";
   crop =
-    mode === "full"
+    mode === "full" || mode === "trim"
       ? [0, 0, 1, 1]
       : mode === "manual"
         ? [0.1, 0.1, 0.8, 0.8]
@@ -879,9 +884,9 @@ for (const event of ["play", "pause", "seeking", "seeked", "loadeddata", "canpla
 }
 $("quickFrame").onclick = () => {
   updateQuickFrame();
-  if (!$("quickFrame").disabled) return capture("frame", "question", {crop: [0, 0, 1, 1], trim: false});
+  if (!$("quickFrame").disabled) return capture("frame", "question", {crop: [0, 0, 1, 1], autoCrop: true});
 };
-async function capture(kind, side, frame = {crop, trim: $("crop").value === "trim"}) {
+async function capture(kind, side, frame = {crop, autoCrop: $("crop").value === "trim"}) {
   if (pending || loading) return;
   video.pause();
   const target = item(),
@@ -957,9 +962,9 @@ $("format").onclick = async () => {
   video.pause();
   const version = dirty;
   try {
-    const { rows } = await api("format", { items: session.items });
+    const { rows, previews = {} } = await api("format", { items: session.items });
     if (version !== dirty) throw Error("Текст изменился, повторите проверку");
-    const box = $("suggestions"), edits = [];
+    const box = $("suggestions"), edits = [], frames = [];
     box.replaceChildren();
     rows.forEach((r, i) => {
       const original = session.items[i].row;
@@ -973,6 +978,20 @@ $("format").onclick = async () => {
         box.append(line);
         edits.push(() => { if (check.checked) target[key] = value; });
       }
+      for (const side of ["question", "answer"]) {
+        const content = original[side].content || [];
+        content.forEach((name, index) => {
+          if (!previews[name]) return;
+          const line = el("label"), check = el("input"), image = el("img");
+          check.type = "checkbox";
+          image.src = "data:image/jpeg;base64," + previews[name];
+          image.alt = "Кадр после обрезки";
+          const role = side === "question" ? "вопрос" : "ответ";
+          line.append(check, el("strong", `№ ${i + 1} · Обрезать кадр (${role})`), el("br"), image);
+          box.append(line);
+          frames.push({check, name, content, index});
+        });
+      }
       offer("Тема", original, "topic", r.topic);
       offer("Вопрос", original.question, "text", r.question.text);
       offer("Ответ", original.answer, "text", r.answer.text);
@@ -980,11 +999,29 @@ $("format").onclick = async () => {
       r.players_answers?.forEach((a, j) =>
         offer("Ответ игрока", original.players_answers[j], "answer", a.answer));
     });
-    if (!edits.length) return notice("Оформление проверено, изменений нет");
-    $("apply").onclick = () => {
+    if (!edits.length && !frames.length) return notice("Оформление проверено, изменений нет");
+    $("apply").onclick = async () => {
       $("changes").close();
-      edits.forEach(apply => apply());
-      mark(false);
+      if (!box.querySelector("input:checked")) return;
+      const selected = frames.filter(f => f.check.checked);
+      setPending(true);
+      main.inert = true;
+      try {
+        if (selected.length) {
+          const names = selected.map(f => f.name);
+          const replacements = await api("crop-frames", {names});
+          if (names.some(name => !replacements[name])) throw Error("Кадры изменились, повторите проверку");
+          for (const f of selected) f.content[f.index] = replacements[f.name];
+        }
+        edits.forEach(apply => apply());
+        mark(false);
+      } catch (error) {
+        fail(error);
+        return;
+      } finally {
+        main.inert = false;
+        setPending(false);
+      }
       go(pos);
     };
     $("changes").showModal();
@@ -1023,31 +1060,34 @@ function gameLabel(j) {
     new:"видео", busy:"обработка", failed:"ошибка", ready:"разметка", missing:"поиск видео",
   }[j.status];
   return "№ " + j.game + " · " + j.day.split("-").reverse().join(".") + " · " + kind +
-    (j.syncRunning ? " · синхронизация…" : j.syncPending ? " · ожидает синхронизации" : "");
+    (j.syncRunning ? " · Sync…" : j.syncPending ? " · Sync wait" : "");
 }
 const syncChecks = new Map();
-function showSyncPending(value, running = syncChecks.has(game), g = game) {
+function showSyncPending(value, running, g = game, retryDelay = null) {
   const job = jobs.find(j => j.game === g);
   if (!job) return;
+  running ??= job.syncRunning ?? false;
   job.syncPending = value;
   job.syncRunning = running;
   if (g === game) {
     $("syncPending").hidden = !value && !running;
-    $("syncPending").textContent = running ? "Синхронизация…" : "Ожидает синхронизации";
+    $("syncPending").textContent = running ? "Sync…" : "Sync wait";
+    $("syncPending").title = running ? "Идёт синхронизация выпуска" : "Выпуск ожидает синхронизации";
   }
   const option = Array.from($("game").options).find(o => o.value === g);
   if (option) option.text = gameLabel(job);
   clearTimeout(syncChecks.get(g));
   syncChecks.delete(g);
-  if (!running) return;
+  if (!running && retryDelay === null) return;
   const check = setTimeout(async () => {
     try {
       const result = await api("sync-status", {}, g);
       if (syncChecks.get(g) === check) showSyncPending(result.syncPending, result.syncRunning, g);
     } catch {
-      if (syncChecks.get(g) === check) showSyncPending(true, false, g);
+      if (syncChecks.get(g) === check)
+        showSyncPending(true, false, g, location.port === "18765" ? 10000 : null);
     }
-  }, 2000);
+  }, retryDelay ?? 2000);
   syncChecks.set(g, check);
 }
 function chooseYear(year, selected) {
@@ -1170,7 +1210,7 @@ $("start").onclick = async () => {
     fail(e);
   }
 };
-(async () => {
+async function initializeEditor() {
   await catalog();
   if (!jobs.length) throw Error("Нет записей. Сначала создайте индекс видео.");
   const wanted =
@@ -1178,4 +1218,40 @@ $("start").onclick = async () => {
     localStorage.getItem("si-game");
   const target = jobs.find(j => j.game === wanted) || jobs[0];
   await openGame(chooseYear(target.day.slice(0,4),target.game));
-})().catch(fail);
+}
+const connectionLabels = {
+  online: ["online", "Сервер доступен"],
+  connecting: ["SSH…", "Подключение SSH · проверьте терминал"],
+  failed: ["SSH error", "Не удалось войти по SSH · проверьте терминал"],
+  unavailable: ["offline", "Нет связи с серверным редактором"],
+  manual: ["SSH wait", "Откройте SSH-сокет или туннель"],
+  offline: ["offline", "Нет связи с локальным прокси"],
+};
+async function monitorConnection() {
+  const badge = $("connection");
+  let state = "offline";
+  try {
+    const response = await fetch("/connection", {cache: "no-store"});
+    if (response.ok) state = (await response.json()).status;
+  } catch { /* The local proxy may itself be restarting. */ }
+  const previous = badge.dataset.state;
+  if (state === "offline" && previous === "online") state = "checking";
+  badge.hidden = false;
+  badge.dataset.state = state;
+  const [label, hint] = state === "checking"
+    ? ["Проверка…", "Повторная проверка связи"]
+    : connectionLabels[state] || connectionLabels.offline;
+  badge.textContent = "● " + label;
+  badge.title = hint;
+  badge.setAttribute("aria-label", hint);
+  // A reconnect must never replace unsaved edits or replay a publication.
+  if (state === "online" && !game && !loading && !jobs.length)
+    await initializeEditor().catch(fail);
+  else if (state === "online" && previous !== "online" && game) {
+    const job = jobs.find(j => j.game === game);
+    if (job?.syncPending && !job.syncRunning) showSyncPending(true, false, game, 0);
+  }
+  setTimeout(monitorConnection, state === "connecting" || state === "checking" ? 1500 : 5000);
+}
+if (location.port === "18765") monitorConnection();
+else initializeEditor().catch(fail);

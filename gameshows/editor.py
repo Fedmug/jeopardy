@@ -1,6 +1,7 @@
 """Local single-user annotation studio. python -m gameshows.editor"""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -15,6 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+import cv2
 from dotenv import dotenv_values
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -33,7 +35,7 @@ from .draft import clip, resolve_authors, topic_name
 from .typography import format_row
 from .speech import identify, write
 from .video import load
-from .vision import FPS, trim_picture
+from .vision import FPS, auto_frame, trim_picture
 from .reading_cues import cached as reading_cues
 
 VIDEO = WORK / "video"
@@ -70,7 +72,9 @@ def open_game(game):
             try:
                 fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
             except BlockingIOError as exc:
-                raise ValueError("Выпуск занят синхронизацией. Попробуйте позже.") from exc
+                raise ValueError(
+                    "Выпуск занят синхронизацией. Попробуйте позже."
+                ) from exc
             result = snapshot(game)
         except BaseException:
             handle.close()
@@ -265,9 +269,10 @@ def session_source(game, meta):
     try:
         source = Path(recording(game)["source"])
         stat = source.stat()
-        if stat.st_size == meta["size"] and recording_digest(
-            source, stat.st_size, stat.st_mtime_ns
-        ) == digest:
+        if (
+            stat.st_size == meta["size"]
+            and recording_digest(source, stat.st_size, stat.st_mtime_ns) == digest
+        ):
             return source
     except (OSError, ValueError):
         pass
@@ -714,6 +719,13 @@ def save_classification(game, revision, index, expected=None):
 def publish_version(game, version, expected):
     target = DATA / game
     backup = None
+
+    def check_unchanged():
+        if target.is_symlink() or expected != dataset_version(game):
+            raise ValueError("Датасет изменился во время выгрузки.")
+
+    if target.is_symlink():
+        raise ValueError("Нельзя заменять ссылку на выпуск")
     if target.exists():
         if not expected:
             raise ValueError("Выпуск уже есть в dataset_ru. Подтвердите обновление.")
@@ -730,17 +742,29 @@ def publish_version(game, version, expected):
         issues = inspect_rows(game, rows, inventory(staged))
         if any(issue["status"] == "error" for issue in issues):
             raise ValueError("Ошибка проверки выгрузки. Проверьте файлы выпуска.")
-        if expected != dataset_version(game) or (not backup and target.exists()):
-            raise ValueError("Датасет изменился во время выгрузки.")
         if backup:
-            target.rename(backup)
+            check_unchanged()
+            # EDITS may be on another device. Only expose a complete backup.
+            with TemporaryDirectory(dir=backup.parent) as tmp_backup:
+                copied = Path(tmp_backup) / game
+                shutil.copytree(target, copied, symlinks=True)
+                check_unchanged()
+                copied.rename(backup)
+            # Keep the original outside automatic cleanup if restoration fails.
+            original = DATA / f".{game}-{uuid4().hex}"
+            check_unchanged()
+            target.rename(original)
+        elif target.exists() or target.is_symlink():
+            raise ValueError("Датасет изменился во время выгрузки.")
         try:
             staged.rename(target)
         except BaseException:
-            if backup and not target.exists():
-                backup.rename(target)
+            if backup and not target.exists() and not target.is_symlink():
+                original.rename(target)
             raise
-    return str(backup.relative_to(DATA.parent)) if backup else None
+        if backup:
+            shutil.rmtree(original)
+    return os.path.relpath(backup, DATA.parent) if backup else None
 
 
 def export(game, revision, publish=False, expected=None):
@@ -808,6 +832,60 @@ def export(game, revision, publish=False, expected=None):
         )
 
 
+def frame_crop(path, layout):
+    image = cv2.imread(str(path))
+    if image is None:
+        raise ValueError(f"Не удалось прочитать кадр {path.name}")
+    return auto_frame(image, layout)
+
+
+def save_frame(path, image):
+    if not cv2.imwrite(str(path), image, [cv2.IMWRITE_JPEG_QUALITY, 95]):
+        raise ValueError("Не удалось записать кадр")
+
+
+def legacy_frames(game, names, *, apply=False):
+    """Preview old quick captures without writing; apply to new assets only."""
+    root = EDITS / game
+    layout = load(root / "meta.json")["layout"]
+    results = {}
+    for name in set(names):
+        if not re.fullmatch(r"[a-f0-9]{32}\.jpg", name):
+            continue
+        path = asset(root / "assets", name)
+        info = path.with_suffix(".json")
+        if not info.is_file() or info.is_symlink():
+            continue
+        meta = load(info)
+        if (
+            meta.get("kind") != "frame"
+            or "autoCrop" in meta
+            or meta.get("crop") != [0, 0, 1, 1]
+        ):
+            continue
+        result = frame_crop(path, layout)
+        if result is None:
+            continue
+        image, crop = result
+        if apply:
+            new = path.with_name(uuid4().hex + ".jpg")
+            save_frame(new, image)
+            write(
+                new.with_suffix(".json"),
+                dict(meta, crop=crop, autoCrop=True, original=name),
+            )
+            results[name] = new.name
+        else:
+            scale = min(1, 300 / image.shape[1], 160 / image.shape[0])
+            thumb = cv2.resize(
+                image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA
+            )
+            ok, buf = cv2.imencode(".jpg", thumb)
+            if ok:
+                results[name] = base64.b64encode(buf).decode("ascii")
+    return results
+
+
 def capture(game, data):
     root = EDITS / game
     source = source_for(game)
@@ -850,7 +928,12 @@ def capture(game, data):
             ],
             check=True,
         )
-        if data.get("trim"):
+        if data.get("autoCrop") and (x, y, w, h) == (0, 0, 1, 1):
+            result = frame_crop(output, meta["layout"])
+            if result is not None:
+                image, (x, y, w, h) = result
+                save_frame(output, image)
+        elif data.get("trim"):
             left, top, width, height = trim_picture(output)
             x, y, w, h = x + w * left, y + h * top, w * width, h * height
     else:
@@ -866,7 +949,11 @@ def capture(game, data):
         dict(
             kind=data["kind"],
             start=start,
-            **(dict(crop=[x, y, w, h]) if data["kind"] == "frame" else dict(end=end)),
+            **(
+                dict(crop=[x, y, w, h], autoCrop=bool(data.get("autoCrop")))
+                if data["kind"] == "frame"
+                else dict(end=end)
+            ),
         ),
     )
     return dict(name=output.name)
@@ -1137,12 +1224,18 @@ def dispatch(game, action, data):
             return dict(window=window, suggestion=suggestion)
         except (ImportError, RuntimeError) as exc:
             raise ValueError(f"Ошибка локальной модели: {exc}") from exc
+    if action == "crop-frames":
+        return legacy_frames(game, data["names"], apply=True)
     if action == "format":
+        previews = legacy_frames(
+            game, (name for item in data["items"] for name in files(item["row"]))
+        )
         # Preview only. Match by original event even after a manual reorder.
         schedule = EDITS / game / "automatic/schedule.json"
         if not schedule.exists():
             return dict(
-                rows=clean_rows([format_row(item["row"]) for item in data["items"]])
+                previews=previews,
+                rows=clean_rows([format_row(item["row"]) for item in data["items"]]),
             )
         events = load(schedule)["events"]
         rows = [format_row(item["row"], recognized=True) for item in data["items"]]
@@ -1168,7 +1261,9 @@ def dispatch(game, action, data):
                         else normalized
                     )
         resolve_authors(matched, rows, placeholders_only=True)
-        return dict(rows=clean_rows(rows, round_labels(VIDEO / game)))
+        return dict(
+            rows=clean_rows(rows, round_labels(VIDEO / game)), previews=previews
+        )
     if action == "save":
         return save(game, data)
     if action == "capture":

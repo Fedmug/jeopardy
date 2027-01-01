@@ -1,3 +1,4 @@
+import errno
 import socket
 
 import pytest
@@ -87,6 +88,7 @@ def test_server_locks_before_snapshot_and_retains_lock(sample, monkeypatch):
     locks = {}
     monkeypatch.setattr(ed, "OPEN_LOCKS", locks)
     with (folder / "42").open("a") as installer:
+
         def exclusive():
             fcntl.flock(installer, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
@@ -138,6 +140,35 @@ def test_full_frame_attachment(sample, monkeypatch, dataset):
     assert "content" not in row["answer"]
     with pytest.raises(ValueError, match="время"):
         ed.capture("42", dict(request, start=40))
+
+
+def test_manual_slide_and_legacy_preview(sample, monkeypatch):
+    import cv2
+    import numpy as np
+
+    assets = ed.EDITS / "42/assets"
+    image = np.zeros((180, 320, 3), np.uint8)
+    image[14:164, 24:294] = 220
+    monkeypatch.setattr(
+        ed.subprocess, "run", lambda args, check: cv2.imwrite(args[-1], image)
+    )
+    request = dict(kind="frame", crop=[0, 0, 1, 1], start=1)
+    new = ed.capture("42", dict(request, autoCrop=True))["name"]
+    assert cv2.imread(str(assets / new)).shape[:2] == (155, 282)
+    full = ed.capture("42", request)["name"]
+    assert cv2.imread(str(assets / full)).shape == image.shape
+    old = ed.capture("42", request)["name"]
+    source = (assets / old).read_bytes()
+    ed.write((assets / old).with_suffix(".json"), request)
+    sample["items"][0]["row"]["answer"]["content"] = [new, full, old]
+    before = set(assets.iterdir())
+    preview = ed.dispatch("42", "format", sample)["previews"]
+    assert list(preview) == [old] and set(assets.iterdir()) == before
+    changes = ed.dispatch("42", "crop-frames", dict(names=[old, full]))
+    assert list(changes) == [old] and changes[old] != old
+    assert (assets / changes[old]).read_bytes() == (assets / new).read_bytes()
+    assert (assets / old).read_bytes() == source
+    assert ed.snapshot("42")["revision"] == 0
 
 
 def test_edit_resume_and_reindex(sample):
@@ -411,7 +442,19 @@ def test_classification_and_reliability(sample):
         ed.save_classification("42", 3, 1)
 
 
-def test_update_published_episode(sample, monkeypatch):
+@pytest.fixture
+def separate_devices(monkeypatch):
+    rename = ed.os.rename
+
+    def same_device(src, dst, **kwargs):
+        if ed.Path(src).is_relative_to(ed.DATA) != ed.Path(dst).is_relative_to(ed.DATA):
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        return rename(src, dst, **kwargs)
+
+    monkeypatch.setattr(ed.os, "rename", same_device)
+
+
+def test_update_published_episode(sample, separate_devices):
     for item in sample["items"]:
         item["checked"] = True
     ed.save("42", sample)
@@ -427,6 +470,7 @@ def test_update_published_episode(sample, monkeypatch):
     assert old == ed.dataset_file("42").read_bytes()
     result = ed.export("42", 2, True, expected)
     backup = ed.DATA.parent / result["backup"]
+    assert backup.parent == ed.EDITS / "42" / "published-backups"
     assert (backup / "questions.json").read_bytes() == old
     assert (backup / "42_1.jpg").exists()
     assert ed.load(ed.dataset_file("42"))[0]["question"]["text"] == "Новый текст"
@@ -435,7 +479,48 @@ def test_update_published_episode(sample, monkeypatch):
         ed.export("42", 2, True, expected)
 
 
-def test_publish_rollback(sample, monkeypatch):
+def test_publish_invalid_stage_keeps_original(sample):
+    for item in sample["items"]:
+        item["checked"] = True
+    ed.save("42", sample)
+    old = ed.export("42", 1, True)
+    root = ed.EDITS / "42"
+    (root / "exports" / "1" / "edited" / "42_1.jpg").unlink()
+    with pytest.raises(ValueError, match="Ошибка проверки"):
+        ed.export("42", 1, True, old["datasetVersion"])
+    assert ed.dataset_version("42") == old["datasetVersion"]
+    assert not list((root / "published-backups").glob("*"))
+
+
+@pytest.mark.parametrize("failure", ["copy", "changed"])
+def test_publish_backup_interrupted(sample, monkeypatch, failure):
+    for item in sample["items"]:
+        item["checked"] = True
+    ed.save("42", sample)
+    old = ed.export("42", 1, True)
+    target = ed.DATA / "42"
+    photo = target / "42_1.jpg"
+    before = photo.read_bytes()
+    copytree = ed.shutil.copytree
+
+    def interrupt(src, dst, *args, **kwargs):
+        result = copytree(src, dst, *args, **kwargs)
+        if src == target:
+            if failure == "copy":
+                raise OSError("backup failure")
+            photo.write_bytes(b"external edit")
+        return result
+
+    monkeypatch.setattr(ed.shutil, "copytree", interrupt)
+    error = OSError if failure == "copy" else ValueError
+    with pytest.raises(error, match="backup failure|изменился"):
+        ed.export("42", 1, True, old["datasetVersion"])
+    assert photo.read_bytes() == (before if failure == "copy" else b"external edit")
+    assert not list((ed.EDITS / "42" / "published-backups").iterdir())
+    assert list(ed.DATA.iterdir()) == [target]
+
+
+def test_publish_rollback(sample, monkeypatch, separate_devices):
     for item in sample["items"]:
         item["checked"] = True
     ed.save("42", sample)
@@ -454,6 +539,8 @@ def test_publish_rollback(sample, monkeypatch):
         ed.export("42", 1, True, old["datasetVersion"])
     assert before == ed.dataset_file("42").read_bytes()
     assert (target / "42_1.jpg").exists()
+    assert ed.dataset_version("42") == old["datasetVersion"]
+    assert list(ed.DATA.iterdir()) == [target]
 
 
 @pytest.mark.parametrize("text", ["", "   ", None])

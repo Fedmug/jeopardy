@@ -19,7 +19,7 @@ EMPTY = [None, None]
 
 
 class Peer:
-    def __init__(self, host, root, socket=None):
+    def __init__(self, host, root, socket=None, port=None):
         if not re.fullmatch(r"[\w][\w.@-]*", host) or not re.fullmatch(
             r"/[\w./-]+", root
         ):
@@ -37,6 +37,10 @@ class Peer:
             "-o",
             "ServerAliveCountMax=3",
         ]
+        if port is not None:
+            if type(port) is not int or not 1 <= port <= 65535:
+                raise ValueError("Проверьте порт SSH в peer.json")
+            self.ssh.extend(["-p", str(port)])
         if socket:
             self.ssh.extend(
                 ["-S", str(Path(socket).expanduser()), "-o", "ProxyCommand=false"]

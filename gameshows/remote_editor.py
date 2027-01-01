@@ -18,8 +18,9 @@ from starlette.routing import Route
 
 from . import editor, sync
 from .archive import recording_date
+from .editor_tunnel import Tunnel, UPSTREAM
 
-UPSTREAM = "http://127.0.0.1:18766"
+tunnel = None
 CACHE = editor.WORK / "server-video"
 log = logging.getLogger("uvicorn.error")
 
@@ -224,6 +225,8 @@ playback = Playback()
 
 
 def forward(game, action, body):
+    if action == "sync-status" and sync.running(game):
+        return JSONResponse(dict(syncPending=True, syncRunning=True))
     if action in ("video-download", "video-status"):
         if action == "video-download":
             if not playback.open_digest.get(game):
@@ -283,6 +286,13 @@ async def api(req):
     )
 
 
+def connection(req):
+    return JSONResponse(
+        {"status": tunnel.status if tunnel else "manual"},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 def media(req):
     return RedirectResponse(UPSTREAM + req.url.path)
 
@@ -299,6 +309,7 @@ def video(req):
 app = Starlette(
     routes=[
         Route("/api/{game:int}/{action}", api, methods=["POST"]),
+        Route("/connection", connection),
         Route("/video/{game:int}", video),
         Route("/media/{game:int}/{folder}/{name}", media),
         Route("/", editor.static),
@@ -313,6 +324,14 @@ app = Starlette(
 )
 
 if __name__ == "__main__":
+    import argparse
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=18765, access_log=False)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--ssh-host",
+        help="Актуальный SSH-псевдоним для нового входа, если сокет закрыт",
+    )
+    args = parser.parse_args()
+    with Tunnel(editor.WORK / "sync/peer.json", args.ssh_host) as tunnel:
+        uvicorn.run(app, host="127.0.0.1", port=18765, access_log=False)
