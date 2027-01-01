@@ -179,9 +179,13 @@ def cache_path(work, model, request, schema):
     return folder / (key + ".json")
 
 
-def infer(work, prompt, data, schema, refresh=False):
+def qwen_prompt(prompt, data):
     text = prompt + "\n" + json.dumps(data, ensure_ascii=False, sort_keys=True)
-    request = f"<|im_start|>user\n{text}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    return f"<|im_start|>user\n{text}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+
+
+def infer(work, prompt, data, schema, refresh=False):
+    request = qwen_prompt(prompt, data)
     spec = schema.model_json_schema()
     number = llama_server.port()
     with LOCK:

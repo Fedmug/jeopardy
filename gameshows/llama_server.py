@@ -8,6 +8,7 @@ import requests
 # Include the GGUF digest in the server alias and cache namespace. A different
 # model on the same port must not receive transcripts or supply cached answers.
 ALIAS = "Qwen3-8B-Q4_K_M-d98cdcbd03e1"
+ALIAS_14B = "Qwen3-14B-Q4_K_M-500a8806e85e"
 
 
 def port():
@@ -22,8 +23,9 @@ def port():
 class Server:
     """Serial access under dialogue.LOCK. Avoid repeated connection timeouts."""
 
-    def __init__(self, number):
+    def __init__(self, number, *, expected=None):
         self.number = number
+        self.expected = expected
         self.session = requests.Session()
         self.session.trust_env = False
         self.retry_at = 0
@@ -40,9 +42,11 @@ class Server:
                 )
                 response.raise_for_status()
                 models = response.json()["data"]
-                if len(models) != 1 or models[0]["id"] != ALIAS:
-                    raise ValueError(f"Ожидалась модель {ALIAS}")
-                self.verified_until = monotonic() + 60
+                alias = self.expected or ALIAS
+                if len(models) != 1 or models[0]["id"] != alias:
+                    raise ValueError(f"Ожидалась модель {alias}")
+                if self.expected is None:
+                    self.verified_until = monotonic() + 60
             response = self.session.post(
                 base + "/completion",
                 json=dict(

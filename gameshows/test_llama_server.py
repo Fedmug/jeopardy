@@ -95,6 +95,17 @@ def test_wrong_model_rejected_before_prompt(tmp_path, backend, monkeypatch):
     assert not backend
 
 
+def test_benchmark_rechecks_alias_before_every_request(backend, monkeypatch):
+    client = api.Server(18789, expected=api.ALIAS_14B)
+    monkeypatch.setattr(client.session, "request", d.server(18789).session.request)
+    monkeypatch.setattr(api, "ALIAS", api.ALIAS_14B)
+    client.complete("first", {})
+    monkeypatch.setattr(api, "ALIAS", "different")
+    with pytest.raises(RuntimeError, match="Ожидалась модель"):
+        client.complete("second", {})
+    assert [method for method, *_ in backend] == ["GET", "POST", "GET"]
+
+
 def test_invalid_port(monkeypatch):
     monkeypatch.setenv("SI_LLAMA_PORT", "8080@example.com")
     with pytest.raises(ValueError, match="SI_LLAMA_PORT"):
