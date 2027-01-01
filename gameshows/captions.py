@@ -1,12 +1,14 @@
 """Independent OCR on multiple broadcast frames. Requires local Paddle weights."""
 
 import json
+import re
 from pathlib import Path
 import numpy as np
 import cv2
 from .vision import OCR_VERSION, highres, read_lines
 from .speech import write, identify
 from .draft import similarity, clean
+from .typography import clean_recognized_question
 
 
 class SlavicOCR:
@@ -44,7 +46,43 @@ class SlavicOCR:
         return ["".join(self.alphabet[x] for x in ids[keep])]
 
 
-def consensus(variants, speech=""):
+_ROMANIZED = str.maketrans("абвгдезиклмнопрстуфыэ", "abvgdeziklmnoprstufye")
+
+
+def repair_transliteration(text, reference, speech):
+    """Keep the winning punctuation; only borrow aligned, spoken OCR words."""
+    tokens = list(re.finditer(r"\w+", text))
+    other = re.findall(r"\w+", clean_recognized_question(reference))
+    if len(tokens) != len(other):
+        return text
+    spoken = f" {clean(speech)} "
+    runs = re.finditer(r"\b(?=\w*[a-zA-Z])[а-яёА-ЯЁa-zA-Z]+(?: +[a-zA-Z]+)*\b", text)
+    for run in reversed(list(runs)):
+        raw = run[0].lower().split()
+        if run[0].isascii() and (
+            len(raw) < 2
+            or not any(w.islower() for w in run[0].split())
+            or not re.search(r"[а-яёА-ЯЁ]", text)
+        ):
+            continue
+        i = next(j for j, token in enumerate(tokens) if token.start() == run.start())
+        target = other[i : i + len(raw)]
+        if not all(re.fullmatch("[а-яёА-ЯЁ]+", word) for word in target):
+            continue
+        if f" {' '.join(target).lower()} " not in spoken:
+            continue
+        if all(
+            len(a) == len(b)
+            and all(
+                x == y or x == y.translate(_ROMANIZED) for x, y in zip(a, b.lower())
+            )
+            for a, b in zip(raw, target)
+        ):
+            text = text[: run.start()] + " ".join(target) + text[run.end() :]
+    return text
+
+
+def consensus(variants, speech="", *, reference=""):
     valid = [v for v in variants if len(clean(v["text"])) >= 7]
     if not valid:
         return ""
@@ -57,7 +95,10 @@ def consensus(variants, speech=""):
             + 0.5 * similarity(t, speech)
         )
 
-    return max(valid, key=score)["text"]
+    best = max(valid, key=score)["text"]
+    if reference and reference != best and speech and re.search("[a-zA-Z]", best):
+        return repair_transliteration(best, reference, speech)
+    return best
 
 
 def sample(source, work, plan, layout, folder=None):

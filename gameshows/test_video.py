@@ -341,6 +341,22 @@ def test_trim_only_paired_studio_borders():
     assert 53 <= x <= 60 and 260 <= r <= 267 and (y, b) == (0, 180)
 
 
+def test_compact_slide_keeps_wider_heading():
+    from .vision import auto_frame, compact_margins
+
+    image = np.full((620, 1128, 3), (29, 27, 0), np.uint8)
+    assert auto_frame(image, "ntv26") is None
+    image[:, 760:] = (123, 141, 50)
+    image[:, 368:760] = 240
+    left, right = compact_margins(image)
+    assert 355 < left < 369 and 759 < right < 774
+    image[:100, 295:833] = (20, 40, 235)
+    left, right = compact_margins(image)
+    assert 280 < left <= 295 and 833 <= right < 850
+    image[:, :295] = 220
+    assert compact_margins(image) == (0, 1128)
+
+
 def test_late_cat_reveal_after_duplicate(monkeypatch):
     from . import vision
 
@@ -708,6 +724,33 @@ def test_compact_still_without_caption_excludes_music_card():
     assert not pictures(movie, event)
 
 
+def test_compact_inset_after_caption_only():
+    from .vision import pictures
+
+    movie = np.zeros((36, 180, 320, 3), np.uint8)
+    movie[:, :, 295:] = (70, 2, 0)
+    movie[2:14, 15:163, 25:291] = (140, 120, 65)
+    movie[20:32, 15:163, 25:291] = (80, 140, 190)
+    event = dict(kind="normal", compact=True, last=0, stop=len(movie), caption=[6, 16])
+    ticks = pictures(movie, event)
+    assert len(ticks) == 1 and 20 <= ticks[0] < 32
+
+
+def test_compact_cat_dark_surround_and_reveal():
+    from .vision import pictures
+
+    movie = np.zeros((36, 180, 320, 3), np.uint8)
+    movie[:, :, 295:] = (7, 17, 0)
+    movie[4:16, 15:163, 25:291] = (140, 120, 65)
+    movie[20:32] = movie[4:16]
+    movie[20:32, 60:120, 110:210] = (30, 70, 200)
+    event = dict(kind="cat", compact=True, first=0, last=0, stop=len(movie))
+    first, reveal = pictures(movie, event)
+    assert 4 <= first < 16 and 20 <= reveal < 32
+    movie[:, :, 295:] = (35, 35, 35)
+    assert not pictures(movie, event)
+
+
 def test_late_sponsored_photo_belongs_to_question(tmp_path, monkeypatch):
     from . import draft
 
@@ -721,8 +764,14 @@ def test_late_sponsored_photo_belongs_to_question(tmp_path, monkeypatch):
     monkeypatch.setattr(draft, "trim_picture", lambda path: None)
     monkeypatch.setattr(draft, "clip", lambda *args: None)
     produce(
-        None, tmp_path, 10, "2025-01-19", dict(rounds=[0], events=[event]),
-        {"0": ["Первые"]}, data, {"1": [112]},
+        None,
+        tmp_path,
+        10,
+        "2025-01-19",
+        dict(rounds=[0], events=[event]),
+        {"0": ["Первые"]},
+        data,
+        {"1": [112]},
     )
     row = json.loads((tmp_path / "draft/questions.json").read_bytes())[0]
     assert row["question"]["text"].startswith("Этот снимок")

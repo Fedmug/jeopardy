@@ -7,12 +7,24 @@ import cv2
 import numpy as np
 from .draft import clean, spoken
 from .speech import write
-from .typography import cyrillic
+from .typography import cyrillic, _HOMOGLYPHS
 from .vision import FPS, easy_reader, highres, read_lines
 
 
 def key(text):
     return clean(cyrillic(text)).replace("ё", "е").replace(" ", "")
+
+
+def board_key(label):
+    # Short prepositions and particles can be entirely Latin lookalikes.
+    if re.search("[а-яёА-ЯЁ]", label):
+        label = re.sub(
+            r"\b[a-zA-Z]{1,2}\b",
+            lambda m: m[0].translate(_HOMOGLYPHS),
+            label,
+        )
+        label = re.sub(r"\b0\b", "о", label)
+    return key(label)
 
 
 def match_title(label, words, slot):
@@ -22,7 +34,7 @@ def match_title(label, words, slot):
         candidates.append(label[2:].strip())
     matches = []
     for title in candidates:
-        target = key(title)
+        target = board_key(title)
         if not target:
             continue
         for i, w in enumerate(words):
@@ -155,6 +167,64 @@ def compact_label(source, events, slot, reader):
     return ""
 
 
+def introduction(words, start, labels):
+    before = [w for w in words if start - 80 < w["start"] < start - 1]
+    # A greeting or a later sponsor credit can also contain «темы».
+    windows = [
+        [x for x in before[i + 1 :] if x["start"] < w["start"] + 20]
+        for i, w in enumerate(before)
+        if clean(w["text"]) in {"тема", "темы"}
+    ]
+    if not windows:
+        return before
+
+    def coverage(window):
+        scores = [match_title(label, window, i)[0] for i, label in enumerate(labels)]
+        return sum(s for s in scores if s >= 0.72)
+
+    score, window = max(
+        ((coverage(w), w) for w in reversed(windows)), key=lambda x: x[0]
+    )
+    return window if score else before
+
+
+def confirmed_selection(label, candidate, said, score, events, words):
+    """Check an announcement against selections of this row at known prices."""
+    heard = said.strip('.,!?"«» ')
+    if not re.fullmatch(r"[а-яёА-ЯЁ]+(?:[ -][а-яёА-ЯЁ]+)*", heard):
+        return None
+    if score < 0.78 or len(key(heard)) < 4:
+        return None
+    if candidate != label and label[:1].isalpha():
+        return None
+    if re.search(r"[a-z]{2,}", board_key(label)):
+        return None
+    if len(candidate.strip(" >#|~").replace("-", " ").split()) != len(
+        clean(heard).split()
+    ):
+        return None
+    # Preserve punctuation, matrix fragments and genuine numbers on the board.
+    if re.search(r'[«»".…?!]|[1-9]', candidate):
+        return None
+    if board_key(label) == key(heard) and not (
+        re.match(r"^\s*[>#|~]", label) or ("-" in heard and "-" not in label)
+    ):
+        return None
+    votes = 0
+    for event in events:
+        if event["kind"] != "normal" or not event.get("price"):
+            continue
+        start = event["first"] / FPS
+        selection = clean(spoken([w for w in words if start - 6 < w["start"] < start]))
+        if re.search(
+            rf"\b{re.escape(clean(heard))} (?:за )?{event['price']}\b", selection
+        ):
+            votes += 1
+    if votes >= 2 or (votes and score >= 0.8 and len(key(heard)) >= 10):
+        return heard[:1].upper() + heard[1:]
+    return None
+
+
 def round_titles(source, work, plan, ocr, words):
     if not (work / "frames.bgr").exists() or plan.get("layout", "ntv26") != "ntv26":
         return ocr
@@ -169,21 +239,18 @@ def round_titles(source, work, plan, ocr, words):
         if first is None:
             continue
         start = first / FPS
-        before = [w for w in words if start - 80 < w["start"] < start - 1]
-        markers = [i for i, w in enumerate(before) if clean(w["text"]) == "темы"]
-        if markers:
-            marker = markers[-1]
-            if start - before[marker]["start"] < 10 and len(markers) > 1:
-                marker = markers[-2]
-            end = before[marker]["start"] + 20
-            before = [w for w in before[marker + 1 :] if w["start"] < end]
         labels = ocr.get(str(board), [])
+        before = introduction(words, start, labels)
         revised[str(board)] = list(labels)
         compact = [e for e in plan["events"] if e["round"] == rnd and e.get("compact")]
         records = []
         for slot, label in enumerate(labels):
             score, second, said, part = match_title(label, before, slot)
-            if compact and score < 0.9:
+            selections = [
+                e for e in plan["events"] if e["round"] == rnd and e.get("row") == slot
+            ]
+            confirmed = confirmed_selection(label, part, said, score, selections, words)
+            if compact and score < 0.9 and not confirmed:
                 alternate = compact_label(source, compact, slot, reader)
                 if alternate:
                     match = match_title(alternate, before, slot)
@@ -194,7 +261,7 @@ def round_titles(source, work, plan, ocr, words):
             screen = (
                 intro_text(highres(source, tick), reader()) if tick is not None else ""
             )
-            title = reconcile(label, slot, score, said, part, screen)
+            title = confirmed or reconcile(label, slot, score, said, part, screen)
             revised[str(board)][slot] = title
             records.append(
                 dict(board=label, spoken=said, screen=screen, tick=tick, title=title)

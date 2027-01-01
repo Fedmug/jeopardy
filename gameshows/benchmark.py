@@ -166,7 +166,7 @@ def predict(plan, day, ocr, frames, engines, trace=None):
         for name, words in engines.items():
             outputs[name] = candidate(e, words, plan, ocr, day, i)
         _, raw = outputs["giga"]
-        best = consensus(variants, raw["asr"])
+        best = consensus(variants, raw["asr"], reference=easy)
         updated = ocr
         if best:
             updated = {**ocr, str(sum(e["caption"]) // 2): best}

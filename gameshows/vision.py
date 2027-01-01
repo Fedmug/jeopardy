@@ -587,10 +587,13 @@ def compact_choices(movies, event):
     groups = []
     for i in range(event["first"], min(len(movies), event["stop"]) - 1):
         frame = movies[i]
-        if max(
-            cv2.absdiff(frame[19:163, x - 2], frame[19:163, x + 2]).mean()
-            for x in (292, 294)
-        ) < 50:
+        if (
+            max(
+                cv2.absdiff(frame[19:163, x - 2], frame[19:163, x + 2]).mean()
+                for x in (292, 294)
+            )
+            < 50
+        ):
             continue
         # Some slides last just three frames at the sampling rate.
         crop = frame[15:162, 25:290]
@@ -678,14 +681,18 @@ def pictures(movies, event):
         ]
         if event.get("compact"):
             # The right edge stays bright even for dark or blue-tinted photos.
-            if not event.get("caption") and sides[1] < 50:
-                # Confirm the blue surround before trying an inset border.
-                blue, _, red = frame[30:140, 295:300].mean(axis=(0, 1))
-                if blue - red < 25:
+            if sides[1] < 50:
+                # A caption can be followed by an illustrated answer. Don't
+                # search the inset border on the caption itself or its intro.
+                if event.get("caption") and i <= event["caption"][1]:
                     continue
-                sides[1] = max(
-                    sides[1], cv2.absdiff(frame[19:163, 290], frame[19:163, 294]).mean()
-                )
+                sides[1] = cv2.absdiff(frame[19:163, 290], frame[19:163, 294]).mean()
+                blue, green, red = frame[30:140, 295:300].mean(axis=(0, 1))
+                # The surround can turn dark green between rounds. Require
+                # a stronger seam and reject plain black padding.
+                dark_green = max(blue, green, red) < 40 and green - red > 5
+                if blue - red < 25 and not (dark_green and sides[1] >= 80):
+                    continue
             if sides[1] < 50 or min(edges + sides) < 12 or np.mean(edges + sides) < 34:
                 continue
             if compact_music_card(frame):
@@ -747,6 +754,16 @@ def pictures(movies, event):
     return unique
 
 
+def compact_screen(image):
+    h, w = image.shape[:2]
+    scale = np.diag([w / 320, h / 180, 1])
+    matrix = scale @ COMPACT_BOARD @ np.linalg.inv(scale)
+    left, top = round(w * 18 / 320), round(h * 12 / 180)
+    matrix[:2] -= np.outer([left, top], matrix[2])
+    size = round(w * 282 / 320), round(h * 155 / 180)
+    return cv2.warpPerspective(image, matrix, size), matrix
+
+
 def extract_pictures(source, work, ticks, *, previews=None, compact=False):
     cache = work / "stills"
     cache.mkdir(exist_ok=True)
@@ -755,11 +772,7 @@ def extract_pictures(source, work, ticks, *, previews=None, compact=False):
         if not file.exists():
             img = highres(source, tick)
             if compact:
-                crop = cv2.warpPerspective(
-                    img,
-                    np.diag([4, 4, 1]) @ COMPACT_BOARD @ np.diag([0.25, 0.25, 1]),
-                    (1280, 720),
-                )[48:668, 72:1200]
+                crop, _ = compact_screen(img)
             elif previews is not None:
                 dy = screen_shift(previews[tick]) * 4
                 crop = img[44 + dy : 668 + dy, 68:1200]
@@ -804,6 +817,77 @@ def content_rect(image):
             start, end = margins[0], b - margins[1]
             return (start, 0, end, height) if vertical else (0, start, width, end)
     return 0, 0, width, height
+
+
+def compact_margins(image):
+    # Include the heading above a revealed photo, but not the lower NTV logo.
+    h, w = image.shape[:2]
+    band = image[: 4 * h // 5].astype(np.int16)
+    b, g, r = band.transpose(2, 0, 1)
+    padding = ((g - r > 4) & (b - r > 3)).mean(axis=0)
+    step = max(2, round(w / 140))
+    edges = np.abs(band[:, step:] - band[:, :-step]).mean(axis=(0, 2))
+    margins = []
+    for colors, profile in ((padding, edges), (padding[::-1], edges[::-1])):
+        start = round(w * 0.011)
+        hits = np.flatnonzero(profile[start : int(w * 0.41)] > 14)
+        if not len(hits):
+            return 0, w
+        margin = start + int(hits[0])
+        if margin < w * 0.022 or colors[:margin].mean() < 0.9:
+            return 0, w
+        margins.append(margin)
+    left, right = margins
+    return (left, w - right) if abs(left - right) < w * 0.025 else (0, w)
+
+
+def auto_frame(image, layout):
+    """Return the slide and its source bounding box, or None for a studio shot."""
+    h, w = image.shape[:2]
+    frame = cv2.resize(image, (320, 180), interpolation=cv2.INTER_AREA)
+
+    def matches(x1, y1, x2, y2):
+        edges = [
+            cv2.absdiff(
+                frame[y - 2, x1 + 5 : x2 - 5], frame[y + 2, x1 + 5 : x2 - 5]
+            ).mean()
+            for y in (y1, y2)
+        ] + [
+            cv2.absdiff(
+                frame[y1 + 5 : y2 - 5, x - 2], frame[y1 + 5 : y2 - 5, x + 2]
+            ).mean()
+            for x in (x1, x2)
+        ]
+        return min(edges) >= 12 and np.mean(edges) >= 32
+
+    if layout != "ntv22" and (matches(24, 14, 294, 164) or matches(24, 14, 292, 164)):
+        screen_image, matrix = compact_screen(image)
+        left, right = compact_margins(screen_image)
+        bottom = screen_image.shape[0]
+        corners = np.float64([[[left, 0], [right, 0], [left, bottom], [right, bottom]]])
+        points = cv2.perspectiveTransform(corners, np.linalg.inv(matrix))[0]
+        x, y = points.min(axis=0)
+        width, height = np.ptp(points, axis=0)
+        return screen_image[:, left:right], [x / w, y / h, width / w, height / h]
+    if layout == "ntv22":
+        bounds = [(43, 22, 278, 155)]
+    else:
+        dy = screen_shift(frame)
+        bounds = [(17, 11, 303, 169), (15, 10 + dy, 300, 168 + dy)]
+    for box in bounds:
+        if matches(*box):
+            x, y, right, bottom = [
+                round(v * s) for v, s in zip(box, [w / 320, h / 180] * 2)
+            ]
+            slide = image[y:bottom, x:right]
+            left, top, end, base = content_rect(slide)
+            return slide[top:base, left:end], [
+                (x + left) / w,
+                (y + top) / h,
+                (end - left) / w,
+                (base - top) / h,
+            ]
+    return None
 
 
 def trim_picture(path):
