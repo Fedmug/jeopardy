@@ -617,6 +617,40 @@ def test_prepare_external_recording(tmp_path, monkeypatch):
         ed.prepare("2247")
 
 
+def test_dual_pass_existing_game(sample, monkeypatch):
+    import threading
+    import time
+
+    root = ed.EDITS / "42"
+    state = (root / "state.json").read_bytes()
+    monkeypatch.setenv("SI_WHISPER_DIR", "off")
+    assert ed.snapshot("42")["dual"] is None
+    monkeypatch.setattr(
+        ed.dual, "tools", lambda: (root / "meta.json", root / "initial.json")
+    )
+    assert ed.snapshot("42")["dual"]["status"] == "available"
+    ready = threading.Event()
+
+    def batch(*args):
+        assert ready.wait(3)
+        return [[dict(text="Вопрос", offsets={"from": 0, "to": 1000})], []]
+
+    monkeypatch.setattr(ed.dual, "batch", batch)
+    assert ed.dispatch("42", "dual-start", {})["status"] == "busy"
+    assert ed.dispatch("42", "dual-start", {})["status"] == "busy"
+    ready.set()
+    for _ in range(100):
+        result = ed.dispatch("42", "dual-status", {})
+        if result["status"] != "busy":
+            break
+        time.sleep(0.02)
+    assert (
+        result["status"] == "ready" and result["results"]["1"]["transcript"] == "Вопрос"
+    )
+    assert ed.snapshot("42")["dual"] == result
+    assert (root / "state.json").read_bytes() == state
+
+
 def test_prepare_button(monkeypatch):
     calls = []
 

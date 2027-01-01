@@ -189,6 +189,19 @@
           <label>Тема в эфире<input id="topic" list="topics" /></label
           ><datalist id="topics"></datalist>
           <small id="recognition" hidden></small>
+          <section id="dual" hidden aria-label="Сверка распознавания">
+            <div class="row">
+              <strong>Whisper / GigaAM</strong>
+              <button id="dualStart">Запустить сверку</button>
+              <button id="dualNext" hidden>Следующее расхождение →</button>
+              <small id="dualInfo" role="status"></small>
+            </div>
+            <div id="dualEdits"></div>
+            <details id="dualText" hidden>
+              <summary>Расшифровка Whisper</summary>
+              <div id="dualTranscript"></div>
+            </details>
+          </section>
           <label>Вопрос<textarea id="question" rows="5" placeholder="Можно оставить пустым, если вопрос задан картинкой или звуком"></textarea></label>
           <div id="questionMedia" class="media"></div>
           <div id="voicePlayer"></div>

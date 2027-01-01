@@ -26,7 +26,7 @@ from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
-from . import llama_server, sync, sync_store
+from . import dual, llama_server, sync, sync_store
 from .corpus import TOPICS, Classification, Entry, Episode, media_name
 from .archive import recording_date
 from .dataset import DATA, WORK, inventory, inspect_rows
@@ -43,6 +43,7 @@ EDITS = WORK / "annotations"
 STATIC = Path(__file__).with_name("editor_ui")
 LOCK = threading.RLock()
 TASKS = {}
+DUAL_JOBS = {}
 OPEN_LOCKS = None
 
 
@@ -598,6 +599,7 @@ def snapshot(game):
             existing=meta["existing"],
             automatic=load(root / "automatic/questions.json"),
             evidence=evidence,
+            dual=dual_status(game) if has_video else None,
         )
 
 
@@ -1046,6 +1048,57 @@ def original(request):
         return JSONResponse({}, status_code=404)
 
 
+def dual_status(game, *, start=False):
+    root = EDITS / game
+    work = VIDEO / game
+    engine = dual.tools()
+    if not engine or not (root / "automatic/evidence.json").is_file():
+        return None
+    with LOCK:
+        job = DUAL_JOBS.get(game)
+        if job and job["status"] == "busy":
+            return job
+        try:
+            source = source_for(game)
+            intervals = dual.windows(load(root / "automatic/schedule.json"))
+            results = dual.results(work, root, source, intervals, engine)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            return dict(status="error", info=str(exc))
+        if results is not None:
+            count = sum(len(r["edits"]) for r in results.values())
+            return dict(status="ready", info=f"Расхождений: {count}", results=results)
+        if not start:
+            return job or dict(status="available", info="Второе распознавание речи")
+        if any(p.poll() is None for p in TASKS.values()) or any(
+            j["status"] == "busy" for j in DUAL_JOBS.values()
+        ):
+            raise ValueError("Дождитесь окончания обработки другого выпуска")
+
+        def progress(done, total):
+            DUAL_JOBS[game] = dict(status="busy", info=f"Whisper · {done} из {total}")
+
+        def run():
+            try:
+                dual.transcribe(work, source, intervals, engine, progress)
+            except Exception as exc:
+                dual.log.exception("Ошибка сверки выпуска %s", game)
+                with LOCK:
+                    DUAL_JOBS[game] = dict(
+                        status="error", info=f"Ошибка Whisper: {exc}"
+                    )
+            else:
+                with LOCK:
+                    DUAL_JOBS.pop(game, None)
+
+        progress(0, len(intervals))
+        try:
+            threading.Thread(target=run, name=f"whisper-{game}", daemon=True).start()
+        except RuntimeError:
+            DUAL_JOBS.pop(game, None)
+            raise ValueError("Не удалось запустить сверку")
+        return DUAL_JOBS[game]
+
+
 def prepare(game):
     from .video import process
     from .benchmark import run
@@ -1080,6 +1133,25 @@ def prepare(game):
     prepare_dialogues(work)
     classify_video(work, with_dialogue=True)
     player(game)
+    if engine := dual.tools():
+
+        def progress(done, total):
+            write(
+                work / "dialogue-progress.json",
+                dict(stage="whisper", index=done, total=total),
+            )
+
+        try:
+            dual.transcribe(
+                work,
+                source,
+                dual.windows(load(work / "schedule.json")),
+                engine,
+                progress,
+            )
+        except Exception:
+            # An optional second opinion must never block opening a usable draft.
+            dual.log.exception("Whisper не завершил сверку, повторите из редактора")
 
 
 def start(game):
@@ -1087,7 +1159,9 @@ def start(game):
         if dataset_file(game).exists() or ready(game) or (EDITS / game).exists():
             raise ValueError("Выберите необработанную запись")
         recording(game)  # Recheck in case the drive was unplugged after selection.
-        if any(p.poll() is None for p in TASKS.values()):
+        if any(p.poll() is None for p in TASKS.values()) or any(
+            j["status"] == "busy" for j in DUAL_JOBS.values()
+        ):
             raise ValueError("Дождитесь обработки текущей игры")
         work = VIDEO / game
         work.mkdir(parents=True, exist_ok=True)
@@ -1126,11 +1200,10 @@ def games():
                     >= (VIDEO / game / "segments.json").stat().st_mtime_ns
                 ):
                     step = load(progress)
-                    stage = (
-                        "Смысловые темы"
-                        if step.get("stage") == "topics"
-                        else "Разбор диалогов"
-                    )
+                    stage = {
+                        "topics": "Смысловые темы",
+                        "whisper": "Сверка Whisper",
+                    }.get(step.get("stage"), "Разбор диалогов")
                     info = f"{stage} · {step['index']} из {step['total']}"
             elif task.returncode and status != "ready":
                 status = "failed"
@@ -1159,6 +1232,8 @@ def dispatch(game, action, data):
         return games()
     if not game.isdecimal():
         raise ValueError("Нет выпуска")
+    if action in ("dual-start", "dual-status"):
+        return dual_status(game, start=action == "dual-start")
     if action == "sync-status":
         return dict(
             syncRunning=sync.running(game), syncPending=pending_marker(game).is_file()

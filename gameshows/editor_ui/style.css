@@ -601,6 +601,21 @@ dialog::backdrop {
 #solution {margin: 20px 0 14px; border-top: 1px solid var(--line);}
 #solution {padding-top: 16px;}
 #raw summary {font-weight: 600; color: var(--accent);}
+#dual {
+  margin: 10px 0;
+  padding: 9px 12px;
+  background: var(--paper);
+  border-radius: 9px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#dual .row {gap: 6px;}
+#dual button {padding: 4px 7px; font-size: 13px;}
+#dualEdits .row {margin-top: 6px; border-top: 1px solid var(--line); padding-top: 6px;}
+#dualEdits strong {flex: 1 1 130px;}
+#dualText {margin-top: 5px;}
+#dualText summary {color: var(--accent);}
+#dualTranscript {white-space: pre-wrap; max-height: 10em; overflow: auto;}
 .columns.textOnly {grid-template-columns: minmax(0, 850px); justify-content: center;}
 #year {min-width: 84px;}
 @media (min-width: 871px) {

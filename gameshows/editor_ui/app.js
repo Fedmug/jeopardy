@@ -111,6 +111,7 @@ function recognitionWarnings(it) {
   return session.evidence?.[it.origin - 1]?.warnings || [];
 }
 function list() {
+  renderDual();
   const warnings = recognitionWarnings(item());
   $("recognition").hidden = !warnings.length;
   $("recognition").textContent = (item().checked ? "Проверено · " : "Проверить · ") + warnings.join(" · ");
@@ -522,6 +523,110 @@ function media() {
   }
 }
 function datasetOnly() { return session?.layout === "dataset"; }
+
+let dualTimer;
+const ignoredDual = new Set();
+const acceptedDual = new WeakSet();
+function dualKey(it, edit) {
+  return JSON.stringify([game, it.origin, edit.field, edit.before, edit.after, edit.start, edit.stop]);
+}
+function dualResult(it) {
+  if (it.origin && session.dual?.status === "ready") return session.dual.results[it.origin];
+}
+function dualEdits(it) {
+  return (dualResult(it)?.edits || []).filter(edit => {
+    const text = it.row[edit.field]?.text || "";
+    return !acceptedDual.has(edit) && !ignoredDual.has(dualKey(it, edit)) &&
+      text.includes(edit.before);
+  });
+}
+function dualReplacement(text, {before, after}) {
+  const word = /[\p{L}\p{N}\p{M}_]+(?:[-‐‑'’][\p{L}\p{N}\p{M}_]+)*/gu;
+  const single = value => /^[\p{L}\p{N}]/u.test(value) && value.match(word)?.[0] === value;
+  if (!single(before) || !single(after) || before === after) return null;
+  let index = -1;
+  for (const match of text.matchAll(word)) {
+    if (match[0] !== before) continue;
+    if (index !== -1) return null;
+    index = match.index;
+  }
+  return index < 0 ? null : text.slice(0, index) + after + text.slice(index + before.length);
+}
+function renderDual() {
+  const dual = session.dual;
+  $("dual").hidden = datasetOnly() || !dual;
+  if ($("dual").hidden) return;
+  const ready = dual.status === "ready", current = item();
+  $("dualStart").hidden = ready || dual.status === "busy";
+  $("dualStart").textContent = dual.status === "error" ? "Повторить сверку" : "Запустить сверку";
+  $("dualInfo").textContent = dual.info || (dual.status === "busy" ? "Идёт сверка…" : "");
+  $("dualNext").hidden = !ready;
+  $("dualEdits").replaceChildren();
+  const transcript = dualResult(current)?.transcript;
+  $("dualText").hidden = !transcript;
+  $("dualTranscript").textContent = transcript || "";
+  if (!ready) return;
+  const edits = dualEdits(current);
+  const remaining = session.items.reduce((n, it) => n + dualEdits(it).length, 0);
+  $("dualInfo").textContent = `Осталось: ${remaining}`;
+  $("dualNext").disabled = remaining === edits.length;
+  if (!edits.length) $("dualEdits").append(el("small", dualResult(current)
+    ? "Нет оставшихся расхождений" : "Для этого вопроса нет сверки"));
+  for (const edit of edits) {
+    const {field, before, after, start, stop} = edit;
+    const line = el("div", null, "row"), input = $(field);
+    const listen = btn("▶ Слушать", () => play(start, stop));
+    listen.disabled = session.hasVideo === false;
+    const accept = btn("Принять", () => {
+      if (pending || loading || item() !== current || !dualEdits(current).includes(edit)) return;
+      const text = dualReplacement(input.value, edit);
+      if (text === null || input.value !== row()[field].text) return renderDual();
+      acceptedDual.add(edit);
+      input.value = text;
+      input.oninput();
+    });
+    accept.disabled = dualReplacement(input.value, edit) === null;
+    const ignore = btn("Игнорировать", () => {
+      ignoredDual.add(dualKey(current, edit));
+      renderDual();
+    });
+    line.append(el("small", field === "question" ? "Вопрос" : "Ответ"),
+      el("strong", `${before} → ${after}`), listen, accept, ignore);
+    if (edit.archive) line.append(el("small", "Есть в архиве"));
+    if (accept.disabled) line.append(el("small", "Нужно одно точное совпадение слова с учётом регистра"));
+    $("dualEdits").append(line);
+  }
+}
+$("dualNext").onclick = () => {
+  for (let step = 1; step < session.items.length; step++) {
+    const i = (pos + step) % session.items.length;
+    if (dualEdits(session.items[i]).length) return go(i);
+  }
+};
+function pollDual() {
+  clearTimeout(dualTimer);
+  if (!datasetOnly() && session?.dual?.status === "busy")
+    dualTimer = setTimeout(() => requestDual("dual-status"), 3000);
+}
+async function requestDual(action) {
+  const current = session;
+  if (datasetOnly() || !current?.dual) return;
+  if (action === "dual-start") {
+    current.dual = {status: "busy", info: "Запускаю сверку…"};
+    renderDual();
+  }
+  try {
+    const dual = await api(action, {});
+    if (session !== current) return;
+    current.dual = dual;
+  } catch (error) {
+    if (session !== current) return;
+    current.dual = {status: action === "dual-status" ? "busy" : "error", info: error.message};
+  }
+  renderDual();
+  pollDual();
+}
+$("dualStart").onclick = () => requestDual("dual-start");
 function displayType() {
   const final = row().round === "final";
   $("tag").disabled = final;
@@ -548,6 +653,7 @@ function go(i) {
   until = null;
   video.pause();
   if (video.readyState && !datasetOnly()) video.currentTime = item().start;
+  $("dualText").open = false;
   $("raw").open = false;
   $("raw").hidden = datasetOnly();
   $("extra").open = false;
@@ -1135,6 +1241,7 @@ async function openGame(g) {
     const data = job.status === "ready" ? await api("open", {}, g) : null;
     game = g;
     session = data;
+    pollDual();
     switchPosition = null;
     showPlayback(data?.playback);
     showSyncPending(data?.syncPending ?? job.syncPending, data?.syncRunning);
