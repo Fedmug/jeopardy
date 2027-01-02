@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 from .dataset import WORK
-from . import llama_server
+from . import llama_server, speaker_track
 from .orders import boundary, round_labels
 from .draft import align, clean, spoken, reading_end
 from .speech import identify, write
@@ -75,9 +75,11 @@ def segment(words, start, stop, question, voice=None, *, cut=None):
     dialogue = interval(hi, len(area))
     if voice and hi:
         reading["stop"] = dialogue["start"] = voice[1]
+    roles = speaker_track.turns(area, dialogue["start"], dialogue["stop"])
     return dict(
         start=start,
         stop=stop,
+        **({"turns": roles} if roles else {}),
         full=spoken(area),
         prelude=interval(0, lo),
         reading=reading,
@@ -90,6 +92,7 @@ def inputs(work):
     schedule = load(work / "schedule.json")
     words = load(work / "v4_rnnt/words.json")
     job = load(work / "job.json")
+    speaker_track.attach(work, schedule, words)
     from .reading_cues import cached
 
     cues = cached(work, schedule)
@@ -114,7 +117,12 @@ def inputs(work):
                 topic=row.get("topic", ""),
                 question=(
                     window["reading"]["text"]
-                    if (cue and cue["shortened"] and window["aligned"])
+                    if (
+                        cue
+                        and (cue["shortened"] or cue.get("extended"))
+                        and window["aligned"]
+                        and not (cue.get("speaker") and case.get("screen"))
+                    )
                     or question
                     and clean(window["dialogue"]["text"][:30])
                     and clean(window["dialogue"]["text"][:30]) in clean(question)
@@ -287,24 +295,43 @@ def ground(result, words, window, final=False):
 
     def locate(text, role, offset=0):
         target = clean(text).split()
-        for i in range(offset, len(tokens) - len(target) + 1):
-            if target and [k for k, _ in tokens[i : i + len(target)]] == target:
-                last = i + len(target)
-                original = []
-                for _, source in tokens[i:last]:
-                    if not original or source is not original[-1]:
-                        original.append(source)
-                evidence.append(
-                    dict(
-                        role=role,
-                        quote=spoken(original),
-                        start=tokens[i][1]["start"],
-                        stop=min(
-                            window["dialogue"]["stop"], tokens[last - 1][1]["end"]
-                        ),
-                    )
+        matches = [
+            i
+            for i in range(offset, len(tokens) - len(target) + 1)
+            if target and [k for k, _ in tokens[i : i + len(target)]] == target
+        ]
+        # The host often repeats a player's answer. Keep attempt order intact.
+        if (
+            not final
+            and len(matches) > 1
+            and role in ("ответ", "ответ ведущего", "пояснение")
+        ):
+
+            def host_match(i):
+                scores = [
+                    w["host_score"]
+                    for _, w in tokens[i : i + len(target)]
+                    if "host_score" in w
+                ]
+                return speaker_track.speaker(scores) == "ведущий"
+
+            matches.sort(key=host_match, reverse=True)
+        if matches:
+            i = matches[0]
+            last = i + len(target)
+            original = []
+            for _, source in tokens[i:last]:
+                if not original or source is not original[-1]:
+                    original.append(source)
+            evidence.append(
+                dict(
+                    role=role,
+                    quote=spoken(original),
+                    start=tokens[i][1]["start"],
+                    stop=min(window["dialogue"]["stop"], tokens[last - 1][1]["end"]),
                 )
-                return last
+            )
+            return last
         doubts.append(f"Нет подтверждения ({role}): {text}")
         return None
 
@@ -594,9 +621,22 @@ def analyse(work, case, words, mode="B", refresh=False):
         data["dialogue_after_question"] = window["dialogue"]["text"]
     if guesses:
         data["hypotheses"] = guesses
-    result = infer(work, PARSE, data, Result, refresh)
+    final = case["kind"] == "final"
+    prompt = PARSE
+    if not final and window["aligned"] and window.get("turns"):
+        prompt += (
+            "\nАкустические роли приблизительны. Другой голос может быть игроком или гостем. "
+            "Не принимай повтор ответа ведущим за попытку. Отличай объявленный ведущим "
+            "правильный ответ от попытки и от последующего пояснения. Проверяй по тексту."
+        )
+        data["dialogue_after_question"] = "\n".join(
+            t["speaker"] + ": " + t["text"] for t in window["turns"]
+        )
+    result = infer(work, prompt, data, Result, refresh)
+    grounded = ground(result, words, window, final)
+    speaker_track.annotate(grounded, words, final)
     return dict(
-        **ground(result, words, window, case["kind"] == "final"),
+        **grounded,
         hypotheses=guesses,
         mode=mode,
     )
@@ -633,7 +673,7 @@ def prepare(work, mode=None):
         return
     from .voices import check_comment, profile
 
-    voices = profile(work, cases)
+    voices = None if any("host_score" in w for w in words) else profile(work, cases)
     results = {}
     print("Dialogue mode", mode, flush=True)
     for case in cases:

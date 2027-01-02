@@ -243,6 +243,13 @@ function dialoguePanel(box, source) {
     const all = el("details");
     all.append(el("summary", "Полный фрагмент"), el("p", [w.full, w.selection?.text].filter(Boolean).join(" ")));
     section.append(all, el("p", w.dialogue.text));
+    if (w.turns?.length) {
+      const roles = el("details");
+      roles.append(el("summary", "Кто говорит · по голосу"));
+      for (const t of w.turns) roles.append(btn(`▶ ${t.speaker} · ${t.text}`,
+        () => play(Math.max(current.start,t.start-.3),Math.min(current.stop,t.stop+.4))));
+      section.append(roles);
+    }
     if (w.selection) section.append(el("small", "Следующий выбор · " + w.selection.text));
   }
   if (suggestion) {
@@ -250,7 +257,7 @@ function dialoguePanel(box, source) {
     if (s.hypotheses.length) section.append(el("small", "Гипотезы · " + s.hypotheses.join(", ")));
     for (const warning of s.doubts) section.append(el("p", "⚠ " + warning));
     for (const e of s.evidence)
-      section.append(btn("▶ " + time(e.start) + " · " + e.role + " · " + e.quote,
+      section.append(btn("▶ " + time(e.start) + " · " + e.role + (e.speaker ? " · " + e.speaker : "") + " · " + e.quote,
         () => play(Math.max(current.start,e.start-.3),Math.min(current.stop,e.stop+1))));
     for (const [label,key,value] of [
       ["Ответ","answer",s.answer],["Комментарий","comment",s.comment],
@@ -818,9 +825,11 @@ function selectTab(name) {
     && row().round !== "final";
   $("readingCue").hidden = !available;
   if (available) {
-    $("cueInfo").textContent = "Пауза " + cue.pause.toFixed(2) + " с" +
+    $("cueInfo").textContent = (cue.speaker ? "Смена голоса · " : "") +
+      (cue.pause ? "Пауза " + cue.pause.toFixed(2) + " с" : "По времени слов") +
       (cue.click != null ? " · возможный щелчок" : "") + " · конец " + cue.end.toFixed(2) + " с";
-    $("listenCue").onclick = () => play(Math.max(item().start, cue.end - 2.5), cue.end);
+    $("listenCue").onclick = () => play(Math.max(item().start, cue.end - 2.5),
+      cue.speaker ? Math.min(item().stop, cue.end + 2) : cue.end);
     $("useCue").onclick = () => { $("to").value = cue.end.toFixed(2); };
   }
   if (name === "voice") {

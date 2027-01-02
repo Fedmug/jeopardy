@@ -119,6 +119,76 @@ def pause(trace, word, next_start, stop):
         )
 
 
+def speaker_boundary(area, lo, hi, screen, trace, stop):
+    # Require a sustained host reading before a pause, not just an unfamiliar
+    # voice: guests, music and overlapping speech are common in these recordings.
+    for k in range(lo + 3, min(len(area), hi + 14)):
+        left, right = area[k - 1], area[k]
+        if right["start"] - left["start"] < 0.7:
+            continue
+        recent = [w.get("host_score", 0) for w in area[max(lo, k - 4) : k]]
+        other = right.get("host_score", 1)
+        clear_switch = recent[-1] >= 0.41 and other < 0.1 and max(recent) >= 0.5
+        if recent[-1] < 0.36 or (np.median(recent) < 0.44 and not clear_switch):
+            continue
+        if k > hi:
+            extra = area[hi:k]
+            if (
+                left["start"] - area[hi - 1]["start"] > 7
+                or min(w.get("host_score", 0) for w in extra) < 0.39
+            ):
+                continue
+            if area[hi - 1]["text"].endswith((".", "!", "?")) or left["text"].endswith(
+                "?"
+            ):
+                continue
+            if any(
+                VERDICT.match(phrase) or HINT.match(phrase)
+                for phrase in (
+                    " ".join(w["text"] for w in extra[j : j + 5])
+                    for j in range(len(extra))
+                )
+            ):
+                break
+        tail = area[k : k + 4]
+        sustained = (
+            other < 0.39
+            and len(tail) >= 3
+            and np.median([w.get("host_score", 1) for w in tail]) < 0.275
+        )
+        verdict = (
+            other < 0.35
+            and len(tail) > 1
+            and VERDICT.match(" ".join(w["text"] for w in tail[1:]))
+            and tail[1].get("host_score", 0) > 0.35
+        )
+        if not (other <= 0.21 or sustained or verdict):
+            continue
+        if (
+            screen
+            and k < hi
+            and not (
+                other < 0.20 and len(tail) > 1 and tail[1].get("host_score", 1) < 0.24
+            )
+        ):
+            continue
+        cue = pause(trace, left, right["start"], stop)
+        if not cue and right["start"] - left["start"] >= 1.6 and other < 0.28:
+            # The recognizer may miss the last syllables before a quick reply.
+            end = min(left["start"] + 1.1, right["start"] - 0.25)
+            cue = dict(end=round(end, 2), pause=0.0, click=None)
+        if not cue or cue["end"] < area[lo]["start"] + 1:
+            continue
+        return dict(
+            **cue,
+            first=area[lo]["start"],
+            last=left["start"],
+            shortened=k < hi,
+            extended=k > hi,
+            speaker=True,
+        )
+
+
 def detect(event, words, reading, screen, trace):
     if event["kind"] != "normal" or not reading:
         return
@@ -138,6 +208,10 @@ def detect(event, words, reading, screen, trace):
     if lo is None:
         return
     hi = lo + len(tokens)
+    if any("host_score" in w for w in area):
+        transition = speaker_boundary(area, lo, hi, screen, trace, stop)
+        if transition and transition["end"] >= start + 1:
+            return transition
     # A caption protects all matched words, including multi-sentence clues.
     for k in range(hi if screen else lo + 3, hi + 1):
         w = area[k - 1]
@@ -225,10 +299,14 @@ if __name__ == "__main__":
         if not identify(source).items() <= job.items():
             raise ValueError("Recording changed")
         plan = load(work / "schedule.json")
+        from .speaker_track import attach
+
+        words = load(work / "v4_rnnt/words.json")
+        attach(work, plan, words, build=True)
         cues = scan(
             plan,
             load(work / "predictions.json"),
-            load(work / "v4_rnnt/words.json"),
+            words,
             envelope(source),
         )
         store(work, plan, cues)

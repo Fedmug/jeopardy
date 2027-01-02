@@ -527,6 +527,7 @@ def snapshot(game):
         matches = (work / "schedule.json").exists() and load(
             work / "schedule.json"
         ) == schedule
+        scored_words = []
         if (
             matches
             and (work / "predictions.json").exists()
@@ -536,7 +537,7 @@ def snapshot(game):
             # Re-split even legacy games with no cached dialogue windows.
             from .dialogue import inputs
 
-            cases, _ = inputs(work)
+            cases, scored_words = inputs(work)
         elif matches and (work / "segments.json").exists():
             cases = load(work / "segments.json")
         else:
@@ -545,6 +546,15 @@ def snapshot(game):
             titles = round_labels(work)
             for e, case in zip(evidence, cases, strict=True):
                 e["window"] = case["window"]
+                if (
+                    scored_words
+                    and case["window"].get("turns")
+                    and e.get("suggestion", {})
+                    and e["suggestion"].get("evidence")
+                ):
+                    from .speaker_track import annotate
+
+                    annotate(e["suggestion"], scored_words, case["kind"] == "final")
                 if case["window"].get("selection"):
                     e["dialogue"] = case["window"]["dialogue"]["text"]
                     if e.get("suggestion"):
@@ -1267,7 +1277,11 @@ def dispatch(game, action, data):
             len(voice) != 2 or not segment_start <= voice[0] < voice[1] <= stop
         ):
             raise ValueError("Проверьте границы чтения")
-        events = load(EDITS / game / "automatic/schedule.json")["events"]
+        from .speaker_track import attach
+
+        schedule = load(EDITS / game / "automatic/schedule.json")
+        events = schedule["events"]
+        tracked = attach(work, schedule, words)
         idx = next(
             (i for i, e in enumerate(events, 1) if abs(e["stop"] / FPS - stop) < 0.25),
             0,
@@ -1287,6 +1301,7 @@ def dispatch(game, action, data):
             )
             if (
                 suggestion.get("comment")
+                and not tracked
                 and (work / "predictions.json").exists()
                 and (work / "round-titles.json").exists()
             ):

@@ -177,7 +177,7 @@ def predict(plan, day, ocr, frames, engines, trace=None):
             from .reading_cues import detect
 
             cue = detect(e, engines["giga"], item["asr"], bool(best or easy), trace)
-            if cue and cue["shortened"]:
+            if cue and (cue["shortened"] or cue.get("extended")):
                 row, item = candidate(e, engines["giga"], plan, updated, day, i, cue)
         other = outputs.get("whisper", (None, None))[0]
         if other and best:
@@ -516,7 +516,9 @@ def run(work, lexicon, device="cpu", threads=2):
         ocr = round_titles(source, work, plan, ocr, engines["giga"])
     frames = sample(source, work, plan, layout)
     from .reading_cues import envelope, store
+    from .speaker_track import attach
 
+    attach(work, plan, engines["giga"], build=True)
     cases = predict(plan, job["day"], ocr, frames, engines, envelope(source))
     store(
         work,
